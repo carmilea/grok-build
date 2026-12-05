@@ -60,6 +60,8 @@ mod rewind_after_compaction_with_missing_checkpoint;
 mod send_now_tip_after_mid_turn_queue;
 #[path = "pty_e2e/send_then_ctrlc_rewinds_to_composer_no_history_dup.rs"]
 mod send_then_ctrlc_rewinds_to_composer_no_history_dup;
+#[path = "pty_e2e/session_tree_branch_rewind.rs"]
+mod session_tree_branch_rewind;
 #[path = "pty_e2e/shift_tab_plan_nudge_from_always_approve_enters_plan.rs"]
 mod shift_tab_plan_nudge_from_always_approve_enters_plan;
 #[path = "pty_e2e/up_focuses_queue_bottom_row.rs"]

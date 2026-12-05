@@ -951,6 +951,9 @@ pub enum Action {
     ToggleGoalDetail,
     ToggleWorkflows,
     Rewind,
+    RewindAt(usize),
+    SessionBranch(Option<String>),
+    SessionTree,
     RewindShowPicker,
     RewindPickerSelect(usize),
     RewindConfirm(usize),
@@ -2164,6 +2167,8 @@ pub enum Effect {
         parent_is_worktree: bool,
         /// Optional client-chosen ID for the forked session (`--session-id` with `--fork-session`).
         new_session_id: Option<String>,
+        /// Present for `/branch`; ordinary forks retain their original wire payload.
+        branch_label: Option<String>,
     },
     /// Read session display fields from local `summary.json` after load/resume.
     /// Those are the title (and `/rename` manual-ness) plus the last-turn summary for the dashboard secondary line.
@@ -2179,6 +2184,10 @@ pub enum Effect {
         agent_id: AgentId,
         session_id: acp::SessionId,
     },
+    FetchSessionTree {
+        agent_id: AgentId,
+        session_id: acp::SessionId,
+    },
     /// Stops the running turn, waits for the backend to take the cancel, then fetches the rewind points.
     /// A backend refuses points while a turn runs, so the order matters.
     CancelTurnThenFetchRewindPoints {
@@ -2188,6 +2197,7 @@ pub enum Effect {
     RewindExecute {
         agent_id: AgentId,
         session_id: acp::SessionId,
+        cwd: std::path::PathBuf,
         target_prompt_index: usize,
     },
     /// Fetch billing/credit usage from the agent's `x.ai/billing` extension.
@@ -3133,6 +3143,14 @@ pub enum TaskResult {
         agent_id: AgentId,
         points: Vec<crate::views::rewind::RewindPointInfo>,
     },
+    SessionTreeLoaded {
+        agent_id: AgentId,
+        tree: serde_json::Value,
+    },
+    SessionTreeFailed {
+        agent_id: AgentId,
+        error: String,
+    },
     RewindPointsFailed {
         agent_id: AgentId,
         error: String,
@@ -3144,6 +3162,13 @@ pub enum TaskResult {
     RewindExecuteFailed {
         agent_id: AgentId,
         error: String,
+    },
+    RewindBranchReady {
+        agent_id: AgentId,
+        parent_session_id: acp::SessionId,
+        new_session_id: acp::SessionId,
+        cwd: std::path::PathBuf,
+        summary: Option<String>,
     },
     /// Billing data fetched from the agent.
     BillingFetched {

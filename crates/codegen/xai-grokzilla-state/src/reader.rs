@@ -108,4 +108,18 @@ impl StateReader {
         let session_id = session_id.into();
         self.read(move |store| store.ledger(&session_id)).await
     }
+
+    pub async fn shared_ledger(
+        &self,
+        session_id: impl Into<String>,
+    ) -> Result<Option<SessionLedger>> {
+        let session_id = session_id.into();
+        self.read(move |store| store.shared_ledger(&session_id))
+            .await
+    }
+
+    pub async fn tree(&self, session_id: impl Into<String>) -> Result<SessionTree> {
+        let session_id = session_id.into();
+        self.read(move |store| store.tree(&session_id)).await
+    }
 }

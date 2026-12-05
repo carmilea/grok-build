@@ -93,12 +93,12 @@ async fn migrates_v1_preserves_rows_and_reopens_idempotently() {
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN
              ('runs', 'agents', 'tasks', 'board', 'usage_attempts', 'model_catalog',
-              'sessions', 'session_ledger')",
+              'sessions', 'session_ledger', 'session_branch_summaries', 'session_tree_active')",
             [],
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(tables, 8);
+    assert_eq!(tables, 10);
     drop(raw);
 
     let writer = StateWriter::open(&db).await.unwrap();
@@ -621,4 +621,96 @@ async fn many_independent_readers_observe_barrier_without_blocking_each_other() 
         assert_eq!(task.await.unwrap(), "run");
     }
     writer.shutdown().await.unwrap();
+}
+
+fn session(id: &str, parent: Option<&str>, label: Option<&str>) -> SessionMetadata {
+    SessionMetadata {
+        session_id: id.into(),
+        transcript_path: Some(format!("/sessions/{id}/updates.jsonl")),
+        cwd: Some("/work".into()),
+        title: None,
+        model: Some("grok-test".into()),
+        parent_session_id: parent.map(str::to_owned),
+        branch_point: parent.map(|_| "head".into()),
+        branch_label: label.map(str::to_owned),
+        created_at_ms: 100,
+        updated_at_ms: 100,
+    }
+}
+
+#[tokio::test]
+async fn tree_summaries_and_shared_ledger_survive_restart() {
+    let temp = TempDir::new().unwrap();
+    let db = temp.path().join("state.sqlite");
+    let writer = StateWriter::open(&db).await.unwrap();
+    writer
+        .upsert_session(session("root", None, Some("main")))
+        .await
+        .unwrap();
+    writer
+        .upsert_session(session("side", Some("root"), Some("investigation")))
+        .await
+        .unwrap();
+    writer
+        .upsert_session(session("return", Some("side"), Some("rewind")))
+        .await
+        .unwrap();
+    writer.set_active_branch("return").await.unwrap();
+    writer
+        .put_branch_summary(BranchSummary {
+            session_id: "side".into(),
+            summary: "Investigated the parser; no changes landed.".into(),
+            model: "summary-model".into(),
+            updated_at_ms: 200,
+        })
+        .await
+        .unwrap();
+    writer
+        .put_shared_ledger(
+            "return",
+            SessionLedger {
+                objective: "shared objective".into(),
+                decisions: vec!["keep transcripts immutable".into()],
+                ..SessionLedger::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        writer
+            .reader()
+            .ledger("root")
+            .await
+            .unwrap()
+            .unwrap()
+            .objective,
+        "shared objective"
+    );
+    writer.shutdown().await.unwrap();
+
+    let reader = StateReader::open(&db).await.unwrap();
+    let tree = reader.tree("return").await.unwrap();
+    assert_eq!(tree.root_session_id, "root");
+    assert_eq!(tree.active_session_id, "return");
+    assert_eq!(tree.branches.len(), 3);
+    assert_eq!(tree.summaries[0].model, "summary-model");
+    assert_eq!(
+        reader
+            .shared_ledger("side")
+            .await
+            .unwrap()
+            .unwrap()
+            .decisions,
+        vec!["keep transcripts immutable"]
+    );
+    assert_eq!(
+        reader
+            .session("side")
+            .await
+            .unwrap()
+            .unwrap()
+            .transcript_path
+            .unwrap(),
+        "/sessions/side/updates.jsonl"
+    );
 }

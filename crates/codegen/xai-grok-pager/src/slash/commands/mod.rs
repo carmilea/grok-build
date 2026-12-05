@@ -57,6 +57,7 @@ pub mod resume;
 pub mod rewind;
 pub mod screen_mode_switch;
 pub mod session_info;
+pub mod session_tree;
 pub mod settings_cmd;
 pub mod share;
 pub mod tasks;
@@ -96,6 +97,8 @@ pub fn builtin_commands() -> Vec<Arc<dyn SlashCommand>> {
         Arc::new(context::ContextCommand),
         Arc::new(compact::CompactCommand),
         Arc::new(fork::ForkCommand),
+        Arc::new(session_tree::BranchCommand),
+        Arc::new(session_tree::TreeCommand),
         Arc::new(resume::ResumeCommand),
         // Steering the work in front of you.
         Arc::new(loop_cmd::LoopCommand),

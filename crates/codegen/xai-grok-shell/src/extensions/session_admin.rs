@@ -49,6 +49,7 @@ pub(crate) async fn handle(agent: &MvpAgent, args: &acp::ExtRequest) -> ExtResul
         #[cfg(feature = "local-workspace")]
         "x.ai/session/add_local_workspace" => handle_add_local_workspace(agent, args).await,
         "x.ai/session/fork" => handle_session_fork(agent, args).await,
+        "x.ai/session/tree" => handle_session_tree(args).await,
         "x.ai/plugins/reload" => handle_plugins_reload(agent).await,
         "x.ai/commands/list" => handle_commands_list(agent, args).await,
         _ => Err(acp::Error::method_not_found()),
@@ -899,6 +900,19 @@ async fn handle_session_fork(agent: &MvpAgent, args: &acp::ExtRequest) -> ExtRes
         .map_err(|e| acp::Error::internal_error().data(e.to_string()))?;
 
     to_raw_response(&response)
+}
+
+async fn handle_session_tree(args: &acp::ExtRequest) -> ExtResult {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct TreeRequest {
+        session_id: String,
+    }
+    let request: TreeRequest = parse_params(args)?;
+    let tree = crate::session::session_tree::load_tree(&request.session_id)
+        .await
+        .map_err(|error| acp::Error::internal_error().data(error.to_string()))?;
+    to_raw_response(&tree)
 }
 
 #[cfg(test)]

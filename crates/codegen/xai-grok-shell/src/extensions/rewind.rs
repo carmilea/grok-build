@@ -8,7 +8,7 @@
 use super::{ExtResult, parse_params, to_raw_response};
 use crate::agent::MvpAgent;
 use crate::session::handle::SessionHandle;
-use crate::session::{RewindMode, RewindRequest, SessionCommand};
+use crate::session::{RewindMode, SessionCommand};
 use agent_client_protocol as acp;
 use serde::Deserialize;
 use tokio::sync::oneshot;
@@ -64,24 +64,26 @@ fn lookup_session(agent: &MvpAgent, session_id: String) -> Result<SessionHandle,
 async fn handle_execute(agent: &MvpAgent, args: &acp::ExtRequest) -> ExtResult {
     let request: RewindSessionRequest = parse_params(args)?;
     let target_prompt_index = request.prompt_index_for_local()?;
-    let handle = lookup_session(agent, request.session_id)?;
-    let (tx, rx) = oneshot::channel();
-    handle
-        .cmd_tx
-        .send(SessionCommand::Rewind {
-            request: RewindRequest {
-                target_prompt_index,
-                force: request.force,
-                mode: request.mode.unwrap_or(RewindMode::All),
-            },
-            respond_to: tx,
-        })
-        .map_err(|_| acp::Error::internal_error().data("failed to send rewind command"))?;
-    let result = rx
-        .await
-        .map_err(|_| acp::Error::internal_error().data("session failed to respond"))?
-        .map_err(|e| acp::Error::internal_error().data(format!("Rewind failed: {:?}", e)))?;
-    to_raw_response(&result)
+    let handle = lookup_session(agent, request.session_id.clone())?;
+    drop(handle);
+    let cwd = crate::session::resolve_local_session_any_cwd(&request.session_id)
+        .ok_or_else(|| acp::Error::resource_not_found(Some("local session not found".into())))?;
+    let response = crate::session::fork_session(
+        crate::session::ForkSessionRequest {
+            source_session_id: request.session_id,
+            source_cwd: cwd.clone(),
+            new_cwd: cwd,
+            target_prompt_index: Some(target_prompt_index),
+            session_kind: Some("rewind".to_owned()),
+            branch_label: Some(format!("rewind to {target_prompt_index}")),
+            ..Default::default()
+        },
+        &xai_grok_telemetry::id::agent_id(),
+        Some(agent.auth_manager.clone()),
+    )
+    .await
+    .map_err(|e| acp::Error::internal_error().data(format!("Rewind failed: {e}")))?;
+    to_raw_response(&response)
 }
 async fn handle_points(agent: &MvpAgent, args: &acp::ExtRequest) -> ExtResult {
     let request: RewindPointsRequest = parse_params(args)?;

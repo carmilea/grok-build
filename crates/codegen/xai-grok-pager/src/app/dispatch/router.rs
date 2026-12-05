@@ -50,14 +50,14 @@ use super::prompt::{
 use super::queue;
 use super::queue::dispatch_drain_queue;
 use super::rewind::{
-    dispatch_rewind, dispatch_rewind_cancel_offer, dispatch_rewind_confirm,
+    dispatch_rewind, dispatch_rewind_at, dispatch_rewind_cancel_offer, dispatch_rewind_confirm,
     dispatch_rewind_confirm_never_ask, dispatch_rewind_dismiss, dispatch_rewind_dismiss_error,
     dispatch_rewind_picker_select, dispatch_rewind_show_picker,
 };
 use super::session::foreign::dispatch_fetch_session_list;
 use super::session::fork::{
-    apply_persist_worktree_mode, dispatch_fork, dispatch_fork_resolved,
-    dispatch_startup_fork_session,
+    apply_persist_worktree_mode, dispatch_fork, dispatch_fork_resolved, dispatch_session_branch,
+    dispatch_session_tree, dispatch_startup_fork_session,
 };
 use super::session::lifecycle::{
     clear_startup_actions, dispatch_accept_consent, dispatch_agent_type_mismatch_answered,
@@ -1617,6 +1617,9 @@ fn dispatch_inner(action: Action, app: &mut AppView) -> Vec<Effect> {
             vec![]
         }
         Action::Rewind => dispatch_rewind(app),
+        Action::RewindAt(point) => dispatch_rewind_at(app, point),
+        Action::SessionBranch(label) => dispatch_session_branch(app, label),
+        Action::SessionTree => dispatch_session_tree(app),
         Action::RewindShowPicker => dispatch_rewind_show_picker(app),
         Action::RewindPickerSelect(prompt_index) => {
             dispatch_rewind_picker_select(app, prompt_index)

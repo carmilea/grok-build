@@ -182,7 +182,7 @@ impl JsonlStorageAdapter {
         let chat_file = dir.join(super::CHAT_HISTORY_FILE);
         self.read_chat_history_sync_bounded(chat_file, CHAT_FORMAT_VERSION, max_bytes, max_items)
     }
-    fn session_dir(&self, info: &Info) -> PathBuf {
+    pub(crate) fn session_dir(&self, info: &Info) -> PathBuf {
         match &self.dir_mode {
             SessionDirMode::FromRoot(root) => {
                 crate::util::grok_home::sessions_cwd_dir_in(root, &info.cwd)
@@ -208,10 +208,10 @@ impl JsonlStorageAdapter {
         })?;
         Ok(dir)
     }
-    pub(super) fn updates_file(&self, info: &Info) -> PathBuf {
+    pub(crate) fn updates_file(&self, info: &Info) -> PathBuf {
         self.session_dir(info).join(super::UPDATES_FILE)
     }
-    fn chat_file(&self, info: &Info) -> PathBuf {
+    pub(crate) fn chat_file(&self, info: &Info) -> PathBuf {
         self.session_dir(info).join(super::CHAT_HISTORY_FILE)
     }
     fn ensure_chat_history(&self, info: &Info, chat_format_version: u8) -> io::Result<()> {

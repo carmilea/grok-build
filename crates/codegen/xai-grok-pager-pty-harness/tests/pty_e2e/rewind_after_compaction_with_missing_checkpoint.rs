@@ -111,12 +111,10 @@ async fn rewind_after_compaction_with_missing_checkpoint() {
         .expect("confirm dialog");
     harness.inject_keys(b"y").expect("confirm rewind");
 
-    // Success restores the removed prompt into the composer
+    // Rewind creates and loads a child branch; the source transcript remains intact.
     harness
-        .wait_until("rewind outcome", TURN_TIMEOUT, |h| {
-            composer_holds(h, "p3") || h.contains_text("Rewind failed")
-        })
-        .expect("rewind settled");
+        .wait_for_text("Created rewind branch", TURN_TIMEOUT)
+        .expect("rewind branch settled");
     harness.update(Duration::from_millis(500));
 
     #[cfg(unix)]
@@ -132,8 +130,8 @@ async fn rewind_after_compaction_with_missing_checkpoint() {
         "rewind must succeed when only a superseded checkpoint is missing\nscreen:\n{screen}"
     );
     assert!(
-        composer_holds(&harness, "p3"),
-        "the rewound prompt must be back in the composer\nscreen:\n{screen}"
+        screen.contains("Created rewind branch"),
+        "rewind must create a branch when only a superseded checkpoint is missing\nscreen:\n{screen}"
     );
     assert!(
         !screen.contains("panicked"),

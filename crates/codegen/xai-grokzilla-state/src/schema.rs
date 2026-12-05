@@ -2,7 +2,7 @@ use rusqlite::TransactionBehavior;
 
 use crate::{Result, StateError};
 
-pub const USER_VERSION: u32 = 2;
+pub const USER_VERSION: u32 = 3;
 
 const V1: &str = "
 CREATE TABLE sessions (
@@ -124,6 +124,20 @@ CREATE TABLE session_ledger (
 ) STRICT;
 ";
 
+const V3: &str = "
+CREATE TABLE session_branch_summaries (
+    session_id   TEXT PRIMARY KEY REFERENCES sessions(session_id) ON DELETE CASCADE,
+    summary      TEXT NOT NULL,
+    model        TEXT NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE session_tree_active (
+    root_session_id   TEXT PRIMARY KEY REFERENCES sessions(session_id) ON DELETE CASCADE,
+    active_session_id TEXT NOT NULL REFERENCES sessions(session_id) ON DELETE CASCADE
+) STRICT;
+";
+
 pub(crate) fn migrate(conn: &mut rusqlite::Connection) -> Result<()> {
     let found = user_version(conn)?;
     if found > USER_VERSION {
@@ -144,6 +158,7 @@ pub(crate) fn migrate(conn: &mut rusqlite::Connection) -> Result<()> {
         match version {
             0 => tx.execute_batch(V1)?,
             1 => tx.execute_batch(V2)?,
+            2 => tx.execute_batch(V3)?,
             _ => unreachable!("version was checked against USER_VERSION"),
         }
         version += 1;

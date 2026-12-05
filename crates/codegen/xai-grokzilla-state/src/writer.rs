@@ -268,4 +268,25 @@ impl StateWriter {
         self.write(move |store| store.put_ledger(&session_id, ledger))
             .await
     }
+
+    pub async fn put_shared_ledger(
+        &self,
+        branch_session_id: impl Into<String>,
+        ledger: SessionLedger,
+    ) -> Result<()> {
+        let branch_session_id = branch_session_id.into();
+        self.write(move |store| store.put_shared_ledger(&branch_session_id, ledger))
+            .await
+    }
+
+    pub async fn put_branch_summary(&self, summary: BranchSummary) -> Result<()> {
+        self.write(move |store| store.put_branch_summary(summary))
+            .await
+    }
+
+    pub async fn set_active_branch(&self, session_id: impl Into<String>) -> Result<SessionTree> {
+        let session_id = session_id.into();
+        self.write(move |store| store.set_active_branch(&session_id))
+            .await
+    }
 }

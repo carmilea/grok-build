@@ -174,6 +174,21 @@ impl RolesConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionTreeMode {
+    Off,
+    #[default]
+    Manual,
+    Agent,
+}
+
+impl SessionTreeMode {
+    pub fn allows_agent(self) -> bool {
+        self == Self::Agent
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ContextMode {
@@ -393,6 +408,7 @@ pub struct ResolvedProfile {
     pub memory_override: Option<bool>,
     pub outside_voice: Option<String>,
     pub limits: ModeLimits,
+    pub session_tree: SessionTreeMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -405,6 +421,8 @@ pub enum ProfileError {
     EmptyParent { kind: &'static str, name: String },
     #[error("invalid mode behavior override: {0}")]
     InvalidBehaviorOverride(String),
+    #[error("invalid session_tree `{value}`; expected off, manual, or agent")]
+    InvalidSessionTree { value: String },
 }
 
 fn inheritance_chain<T>(
@@ -531,9 +549,10 @@ impl ResolvedProfile {
             .get("id")
             .and_then(toml::Value::as_str)
             .map(str::to_owned);
+        let mut session_tree = SessionTreeMode::default();
         if let Some(behavior) = behavior.as_deref() {
-            xai_grok_sampling_types::behavior_inheritance_chain(behaviors, behavior).map_err(
-                |error| match error {
+            let chain = xai_grok_sampling_types::behavior_inheritance_chain(behaviors, behavior)
+                .map_err(|error| match error {
                     xai_grok_sampling_types::BehaviorResolutionError::UnknownEntry(name) => {
                         ProfileError::UnknownEntry {
                             kind: "behavior",
@@ -552,8 +571,21 @@ impl ResolvedProfile {
                             name,
                         }
                     }
-                },
-            )?;
+                })?;
+            for name in chain.iter().rev() {
+                if let Some(value) = behaviors[name].session_tree.as_deref() {
+                    session_tree = match value {
+                        "off" => SessionTreeMode::Off,
+                        "manual" => SessionTreeMode::Manual,
+                        "agent" => SessionTreeMode::Agent,
+                        _ => {
+                            return Err(ProfileError::InvalidSessionTree {
+                                value: value.to_owned(),
+                            });
+                        }
+                    };
+                }
+            }
         }
         let behavior_override = if resolved_mode.behavior.is_empty() {
             None
@@ -591,6 +623,7 @@ impl ResolvedProfile {
             assignments: effective_roles,
             behavior,
             behavior_override,
+            session_tree,
         })
     }
 

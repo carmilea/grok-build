@@ -28,9 +28,15 @@ pub struct ForkSessionRequest {
     /// Worktree forks set this to `"worktree"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_kind: Option<String>,
-    /// The original workspace directory this worktree session was spawned from.
+    /// Original workspace directory this worktree session was spawned from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_workspace_dir: Option<String>,
+    /// Display label for a session-tree branch. Ordinary forks leave this unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_label: Option<String>,
+    /// Authority marker for agent-initiated branches; requires `session_tree = "agent"`.
+    #[serde(default)]
+    pub agent_initiated: bool,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -45,6 +51,9 @@ pub struct ForkSessionResponse {
     /// The model ID of the forked session (may differ from source if overridden)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub new_model_id: Option<String>,
+    /// Summary of the abandoned source tail, generated only for rewind branches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch_summary: Option<String>,
 }
 
 /// Uses a plain UUIDv7 with no prefix or source embedding, so IDs stay a constant 36 chars no matter how many fork rounds occur.
@@ -78,6 +87,43 @@ pub async fn fork_session(
         cwd: request.new_cwd.clone(),
     };
 
+    let is_tree_branch = matches!(request.session_kind.as_deref(), Some("branch" | "rewind"));
+    if is_tree_branch {
+        let mode = crate::config::load_agent_config_disk_only()
+            .and_then(|config| config.resolve_profile().map_err(|error| error.to_string()))
+            .map(|profile| profile.session_tree)
+            .unwrap_or_default();
+        use crate::agent::profile::SessionTreeMode;
+        let allowed = match mode {
+            SessionTreeMode::Off => false,
+            SessionTreeMode::Manual => !request.agent_initiated,
+            SessionTreeMode::Agent => true,
+        };
+        if !allowed {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                if request.agent_initiated {
+                    "agent-initiated session branches require session_tree = \"agent\""
+                } else {
+                    "session tree is disabled by session_tree = \"off\""
+                },
+            ));
+        }
+    }
+    let branch_summary = if request.session_kind.as_deref() == Some("rewind")
+        && let Some(target_prompt_index) = request.target_prompt_index
+    {
+        crate::session::session_tree::summarize_rewind(
+            &storage,
+            &source_info,
+            target_prompt_index,
+            auth_manager.clone(),
+        )
+        .await
+    } else {
+        None
+    };
+
     // Copy session data with parent tracking.
     // Runs on the blocking thread pool so concurrent fork copies can execute truly in parallel
     // On a LocalSet, async copy_session_data serializes because the sync disk I/O blocks the single-threaded runtime
@@ -99,13 +145,43 @@ pub async fn fork_session(
         ..Default::default()
     };
 
+    let copy_storage = storage.clone();
+    let copy_source_info = source_info.clone();
+    let copy_target_info = target_info.clone();
     let result = tokio::task::spawn_blocking(move || {
-        storage.copy_session_data_sync(&source_info, &target_info, options)
+        copy_storage.copy_session_data_sync(&copy_source_info, &copy_target_info, options)
     })
     .await
     .map_err(|e| io::Error::other(format!("spawn_blocking panicked: {e}")))??;
 
     let copy_ms = t0.elapsed().as_millis() as u64;
+
+    if is_tree_branch {
+        use crate::session::storage::StorageAdapter as _;
+        let source_summary = storage.load_summary(&source_info).await?;
+        let mut target_summary = storage.load_summary(&target_info).await?;
+        if let Some(branch_summary) = &branch_summary {
+            crate::session::session_tree::append_summary_note(
+                &storage,
+                &target_info,
+                &source_info.id,
+                branch_summary,
+            )?;
+            target_summary.num_chat_messages += 1;
+            storage.write_summary_sync(&target_info, &target_summary)?;
+        }
+        crate::session::session_tree::persist_branch(
+            &storage,
+            &source_info,
+            &target_info,
+            source_summary,
+            target_summary,
+            request.branch_label.clone(),
+            request.target_prompt_index,
+            branch_summary.clone(),
+        )
+        .await?;
+    }
 
     // Register the fork with the backend from a spawned task
     // The local fork works without it: all fork state is in session files on disk, and the backend learns of the session when the task completes
@@ -158,6 +234,7 @@ pub async fn fork_session(
         new_cwd: request.new_cwd,
         parent_session_id: request.source_session_id,
         new_model_id: request.new_model_id,
+        branch_summary: branch_summary.map(|summary| summary.summary),
     })
 }
 
@@ -288,6 +365,7 @@ mod tests {
             new_cwd: "/new/project".to_string(),
             parent_session_id: "abc123".to_string(),
             new_model_id: Some("grok-3".to_string()),
+            branch_summary: None,
         };
 
         let json = serde_json::to_string(&response).unwrap();
@@ -312,6 +390,7 @@ mod tests {
             new_cwd: "/new/project".to_string(),
             parent_session_id: "abc123".to_string(),
             new_model_id: None,
+            branch_summary: None,
         };
 
         let json = serde_json::to_string(&response).unwrap();

@@ -269,6 +269,22 @@ pub struct SessionMetadata {
     pub updated_at_ms: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchSummary {
+    pub session_id: String,
+    pub summary: String,
+    pub model: String,
+    pub updated_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionTree {
+    pub root_session_id: String,
+    pub active_session_id: String,
+    pub branches: Vec<SessionMetadata>,
+    pub summaries: Vec<BranchSummary>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionLedger {
     pub objective: String,

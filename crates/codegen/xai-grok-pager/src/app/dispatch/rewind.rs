@@ -158,6 +158,21 @@ pub(super) fn dispatch_rewind_show_picker(app: &mut AppView) -> Vec<Effect> {
     }]
 }
 
+pub(super) fn dispatch_rewind_at(app: &mut AppView, prompt_index: usize) -> Vec<Effect> {
+    let ActiveView::Agent(id) = app.active_view else {
+        return vec![];
+    };
+    let Some(agent) = app.agents.get_mut(&id) else {
+        return vec![];
+    };
+    if agent.session.state.is_busy() {
+        app.show_toast("Cancel the running turn before rewinding");
+        return vec![];
+    }
+    let draft = stash_prompt(&mut agent.prompt);
+    enter_executing(agent, id, prompt_index, 0, draft)
+}
+
 pub(super) fn dispatch_rewind_picker_select(app: &mut AppView, prompt_index: usize) -> Vec<Effect> {
     let ActiveView::Agent(id) = app.active_view else {
         return vec![];
@@ -304,6 +319,7 @@ fn enter_executing(
     vec![Effect::RewindExecute {
         agent_id,
         session_id,
+        cwd: agent.session.cwd.clone(),
         target_prompt_index: target,
     }]
 }
@@ -473,6 +489,54 @@ pub(super) fn handle_rewind_points_loaded(
     });
     agent.scrollback.scroll_to_entry_center(initial_anchor);
     vec![]
+}
+
+pub(super) fn handle_rewind_branch_ready(
+    app: &mut AppView,
+    agent_id: AgentId,
+    parent_session_id: agent_client_protocol::SessionId,
+    new_session_id: agent_client_protocol::SessionId,
+    cwd: std::path::PathBuf,
+    summary: Option<String>,
+) -> Vec<Effect> {
+    let Some(agent) = app.agents.get_mut(&agent_id) else {
+        return vec![];
+    };
+    let draft = agent
+        .rewind_state
+        .take()
+        .and_then(|state| state.stashed_draft);
+    if let Some(draft) = draft {
+        agent.prompt.restore(draft);
+    }
+    agent.rewind_points = None;
+    agent.set_last_turn_summary(None);
+    let old_entries = agent.scrollback.remove_from(0);
+    drop(old_entries);
+    agent.bind_session_id(new_session_id.clone());
+    agent.session.cwd = cwd.clone();
+    agent.scrollback.begin_batch();
+    agent.begin_replay_window();
+    agent.scrollback.push_block(RenderBlock::system(format!(
+        "Created rewind branch {} from {}; the original transcript is unchanged.",
+        new_session_id.0, parent_session_id.0
+    )));
+    if let Some(summary) = summary {
+        agent
+            .scrollback
+            .push_block(RenderBlock::system(format!("Branch summary: {summary}")));
+    }
+    crate::app::event_loop::retarget_suppress_code_restore(
+        app,
+        parent_session_id.0.as_ref(),
+        new_session_id.0.to_string(),
+    );
+    vec![Effect::LoadSession {
+        agent_id,
+        session_id: new_session_id.0.to_string(),
+        session_cwd: Some(cwd),
+        chat_kind: false,
+    }]
 }
 
 pub(super) fn handle_rewind_execute_failed(

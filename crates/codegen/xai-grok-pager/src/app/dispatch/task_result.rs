@@ -21,14 +21,16 @@ use super::prompt::{
 };
 use super::queue::push_and_page_flip;
 use super::rewind::{
-    dispatch_rewind_success, handle_rewind_execute_failed, handle_rewind_points_loaded,
+    dispatch_rewind_success, handle_rewind_branch_ready, handle_rewind_execute_failed,
+    handle_rewind_points_loaded,
 };
 use super::router::{dispatch, dispatch_action_result};
 use super::session::foreign::{
     handle_foreign_sessions_scanned, handle_session_list_failed, handle_session_list_loaded,
 };
 use super::session::fork::{
-    handle_fork_session_failed, handle_fork_session_ready, handle_worktree_forked,
+    handle_fork_session_failed, handle_fork_session_ready, handle_session_tree_loaded,
+    handle_worktree_forked,
 };
 use super::session::lifecycle::{
     dispatch_exit_session, handle_session_created, handle_session_failed,
@@ -2189,6 +2191,15 @@ pub(super) fn dispatch_task_result(result: TaskResult, app: &mut AppView) -> Vec
         TaskResult::RewindPointsLoaded { agent_id, points } => {
             handle_rewind_points_loaded(app, agent_id, points)
         }
+        TaskResult::SessionTreeLoaded { agent_id, tree } => {
+            handle_session_tree_loaded(app, agent_id, tree)
+        }
+        TaskResult::SessionTreeFailed { agent_id, error } => {
+            if let Some(agent) = app.agents.get_mut(&agent_id) {
+                agent.show_toast(&format!("Session tree failed: {error}"));
+            }
+            vec![]
+        }
         TaskResult::RewindPointsFailed { agent_id, error } => {
             let Some(agent) = app.agents.get_mut(&agent_id) else {
                 return vec![];
@@ -2203,6 +2214,20 @@ pub(super) fn dispatch_task_result(result: TaskResult, app: &mut AppView) -> Vec
         TaskResult::RewindExecuteFailed { agent_id, error } => {
             handle_rewind_execute_failed(app, agent_id, error)
         }
+        TaskResult::RewindBranchReady {
+            agent_id,
+            parent_session_id,
+            new_session_id,
+            cwd,
+            summary,
+        } => handle_rewind_branch_ready(
+            app,
+            agent_id,
+            parent_session_id,
+            new_session_id,
+            cwd,
+            summary,
+        ),
         TaskResult::SuggestionDebounceExpired {
             agent_id,
             generation,

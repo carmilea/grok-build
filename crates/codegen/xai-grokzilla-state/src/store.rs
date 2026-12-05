@@ -527,6 +527,129 @@ impl Store {
     pub(crate) fn ledger(&self, session_id: &str) -> Result<Option<SessionLedger>> {
         read_ledger(&self.conn, session_id)
     }
+
+    pub(crate) fn put_shared_ledger(
+        &mut self,
+        session_id: &str,
+        ledger: SessionLedger,
+    ) -> Result<()> {
+        self.write(|tx| {
+            let root = root_session_id(tx, session_id)?;
+            put_ledger(tx, &root, &ledger)
+        })
+    }
+
+    pub(crate) fn shared_ledger(&self, session_id: &str) -> Result<Option<SessionLedger>> {
+        let root = root_session_id(&self.conn, session_id)?;
+        read_ledger(&self.conn, &root)
+    }
+
+    pub(crate) fn put_branch_summary(&mut self, summary: BranchSummary) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "INSERT INTO session_branch_summaries (session_id, summary, model, updated_at_ms)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(session_id) DO UPDATE SET summary = excluded.summary,
+                    model = excluded.model, updated_at_ms = excluded.updated_at_ms",
+                params![
+                    summary.session_id,
+                    summary.summary,
+                    summary.model,
+                    summary.updated_at_ms
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub(crate) fn set_active_branch(&mut self, session_id: &str) -> Result<SessionTree> {
+        self.write(|tx| {
+            let root = root_session_id(tx, session_id)?;
+            tx.execute(
+                "INSERT INTO session_tree_active (root_session_id, active_session_id)
+                 VALUES (?1, ?2)
+                 ON CONFLICT(root_session_id) DO UPDATE SET active_session_id = excluded.active_session_id",
+                params![root, session_id],
+            )?;
+            read_tree(tx, &root)
+        })
+    }
+
+    pub(crate) fn tree(&self, session_id: &str) -> Result<SessionTree> {
+        let root = root_session_id(&self.conn, session_id)?;
+        read_tree(&self.conn, &root)
+    }
+}
+
+fn root_session_id(conn: &Connection, session_id: &str) -> Result<String> {
+    conn.query_row(
+        "WITH RECURSIVE ancestors(session_id, parent_session_id) AS (
+             SELECT session_id, parent_session_id FROM sessions WHERE session_id = ?1
+             UNION ALL
+             SELECT s.session_id, s.parent_session_id FROM sessions s
+             JOIN ancestors a ON s.session_id = a.parent_session_id
+         )
+         SELECT session_id FROM ancestors WHERE parent_session_id IS NULL
+         ORDER BY session_id LIMIT 1",
+        [session_id],
+        |row| row.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| StateError::NotFound(session_id.to_owned()))
+}
+
+fn read_tree(conn: &Connection, root: &str) -> Result<SessionTree> {
+    let mut statement = conn.prepare(
+        "WITH RECURSIVE descendants(session_id) AS (
+             SELECT ?1
+             UNION
+             SELECT s.session_id FROM sessions s
+             JOIN descendants d ON s.parent_session_id = d.session_id
+         )
+         SELECT s.session_id, s.transcript_path, s.cwd, s.title, s.model,
+                s.parent_session_id, s.branch_point, s.branch_label, s.created_at_ms, s.updated_at_ms
+         FROM sessions s JOIN descendants d ON s.session_id = d.session_id
+         ORDER BY s.created_at_ms, s.session_id",
+    )?;
+    let branches = statement
+        .query_map([root], decode_session)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(statement);
+    let mut statement = conn.prepare(
+        "WITH RECURSIVE descendants(session_id) AS (
+             SELECT ?1
+             UNION
+             SELECT s.session_id FROM sessions s
+             JOIN descendants d ON s.parent_session_id = d.session_id
+         )
+         SELECT b.session_id, b.summary, b.model, b.updated_at_ms
+         FROM session_branch_summaries b JOIN descendants d ON b.session_id = d.session_id
+         ORDER BY b.updated_at_ms, b.session_id",
+    )?;
+    let summaries = statement
+        .query_map([root], |row| {
+            Ok(BranchSummary {
+                session_id: row.get(0)?,
+                summary: row.get(1)?,
+                model: row.get(2)?,
+                updated_at_ms: row.get(3)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let active_session_id = conn
+        .query_row(
+            "SELECT active_session_id FROM session_tree_active WHERE root_session_id = ?1",
+            [root],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or_else(|| root.to_owned());
+    Ok(SessionTree {
+        root_session_id: root.to_owned(),
+        active_session_id,
+        branches,
+        summaries,
+    })
 }
 
 pub(crate) fn insert_task(tx: &Transaction<'_>, task: &NewTask) -> Result<()> {

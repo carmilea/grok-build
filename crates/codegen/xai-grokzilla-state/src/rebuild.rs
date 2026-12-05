@@ -227,6 +227,8 @@ fn ensure_empty(tx: &Transaction<'_>) -> Result<()> {
         "usage_attempts",
         "sessions",
         "session_ledger",
+        "session_branch_summaries",
+        "session_tree_active",
     ] {
         let count: i64 = tx.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
             row.get(0)

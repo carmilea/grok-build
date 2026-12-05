@@ -140,22 +140,26 @@ Alias: `/title`. `/rename --auto` clears a manual title and re-enables auto-titl
 
 ## The /rewind Command
 
-`/rewind` (alias `/undo`) rewinds the conversation to an earlier turn, dropping later turns. File changes made after that turn are left as-is on disk.
+`/rewind` (alias `/undo`) creates a new session-tree branch at an earlier turn. The original transcript is never rewritten, and file changes are left as-is on disk.
 
 ```
 /rewind
-/undo
+/rewind 3
+/branch side investigation
+/tree
 ```
 
-When you run `/rewind` or `/undo` (or press **Esc Esc** within 800ms while idle with an empty prompt and conversation messages), Grok:
+When you run `/rewind` without a point (or press **Esc Esc** within 800ms while idle with an empty prompt and conversation messages), Grok:
 
 1. Shows a list of rewind points (one per user prompt)
-2. Lets you select which point to rewind to
-3. Truncates the conversation history to that point
+2. Lets you select which point to branch from
+3. Copies history through that point into a new branch and leaves the original branch intact
 
-When **Confirm before rewind** is on (default in `/settings`), every pick asks for confirmation (Yes / Yes, and don't ask again / No). **Yes, and don't ask again** turns that setting off. With the setting off, picks run immediately.
+When **Confirm before rewind** is on (default in `/settings`), every picker selection asks for confirmation (Yes / Yes, and don't ask again / No). **Yes, and don't ask again** turns that setting off. With the setting off, picks run immediately. `/rewind N` branches directly at zero-based prompt `N`.
 
-**Important:** `/rewind` does not restore files on disk. Only conversation history is truncated.
+`/branch [label]` starts a branch at the current point without a model call. `/tree` lists branches and any return summaries stored for the session. A rewind summary is generated with the configured `summaries` model role when available.
+
+**Important:** `/rewind` does not restore files on disk.
 
 ---
 

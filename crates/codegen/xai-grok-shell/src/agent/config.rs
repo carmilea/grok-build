@@ -739,6 +739,8 @@ pub struct Config {
     pub default_profile: Option<String>,
     #[serde(default, skip_serializing)]
     pub default_mode: Option<String>,
+    #[serde(default)]
+    pub session_tree: super::profile::SessionTreeMode,
     /// `[goal]` section: canonical `/goal` configuration. See [`GoalConfig`].
     #[serde(default)]
     pub goal: GoalConfig,
@@ -1163,6 +1165,7 @@ impl Default for Config {
             modes: IndexMap::new(),
             default_profile: None,
             default_mode: None,
+            session_tree: super::profile::SessionTreeMode::default(),
             goal: GoalConfig::default(),
             workflows: WorkflowsConfig::default(),
             doom_loop_recovery: crate::util::config::DoomLoopRecoverySettings::default(),
@@ -1568,7 +1571,7 @@ impl Config {
         for (name, mode) in &self.modes {
             modes.insert(name.clone(), mode.clone());
         }
-        super::profile::ResolvedProfile::resolve(
+        let mut resolved = super::profile::ResolvedProfile::resolve(
             &roles,
             &self.behaviors,
             &self.profiles,
@@ -1582,7 +1585,11 @@ impl Config {
                 execution_profile: None,
                 compaction: None,
             },
-        )
+        )?;
+        if resolved.behavior.is_none() {
+            resolved.session_tree = self.session_tree;
+        }
+        Ok(resolved)
     }
 
     /// Resolve provider conventions with mode fields above model fields above the selected behavior.

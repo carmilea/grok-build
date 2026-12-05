@@ -534,6 +534,7 @@ pub const PAGER_COMMAND_KEYS: &[&str] = &[
     // FORK PATCH 14 (api model-list refresh): pager builtin trigger keys.
     "api-model-update",
     "auto",
+    "branch",
     "btw",
     "cd",
     "changelog",
@@ -637,6 +638,7 @@ pub const PAGER_COMMAND_KEYS: &[&str] = &[
     "toggle-mouse-reporting",
     "tour",
     "transcript",
+    "tree",
     "tutorial",
     "t",
     "undo",

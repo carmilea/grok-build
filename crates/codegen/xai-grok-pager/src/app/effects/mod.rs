@@ -4644,6 +4644,33 @@ pub(crate) fn execute(
                     }
                 });
         }
+        Effect::FetchSessionTree { agent_id, session_id } => {
+            let tx = acp_tx.clone();
+            tasks.spawn(async move {
+                let request = acp::ExtRequest::new(
+                    "x.ai/session/tree",
+                    serde_json::value::to_raw_value(&serde_json::json!({
+                        "sessionId": session_id.0,
+                    }))
+                    .expect("serialize session tree params")
+                    .into(),
+                );
+                match acp_send(request, &tx).await {
+                    Ok(response) => {
+                        let wrapper: serde_json::Value =
+                            serde_json::from_str(response.0.get()).unwrap_or_default();
+                        TaskResult::SessionTreeLoaded {
+                            agent_id,
+                            tree: wrapper.get("result").cloned().unwrap_or(wrapper),
+                        }
+                    }
+                    Err(error) => TaskResult::SessionTreeFailed {
+                        agent_id,
+                        error: sanitize_user_error(&error.to_string()),
+                    },
+                }
+            });
+        }
         Effect::FetchRewindPoints { agent_id, session_id } => {
             let tx = acp_tx.clone();
             tasks
@@ -4658,54 +4685,59 @@ pub(crate) fn execute(
                     cancel_then_fetch_rewind_points(&tx, agent_id, session_id).await
                 });
         }
-        Effect::RewindExecute { agent_id, session_id, target_prompt_index } => {
+        Effect::RewindExecute { agent_id, session_id, cwd, target_prompt_index } => {
             let tx = acp_tx.clone();
             tasks
                 .spawn(async move {
+                    let mut payload = crate::app::session_startup::fork_session_params(
+                        session_id.0.as_ref(),
+                        &cwd,
+                        None,
+                        false,
+                    );
+                    if let Some(object) = payload.as_object_mut() {
+                        object.insert("sessionKind".into(), serde_json::json!("rewind"));
+                        object.insert("targetPromptIndex".into(), serde_json::json!(target_prompt_index));
+                        object.insert(
+                            "branchLabel".into(),
+                            serde_json::json!(format!("rewind to {target_prompt_index}")),
+                        );
+                    }
                     let request = acp::ExtRequest::new(
-                        "x.ai/rewind/execute",
-                        serde_json::value::to_raw_value(
-                                &rewind_execute_params(
-                                    session_id.0.as_ref(),
-                                    target_prompt_index,
-                                ),
-                            )
-                            .expect("serialize rewind/execute params")
+                        "x.ai/session/fork",
+                        serde_json::value::to_raw_value(&payload)
+                            .expect("serialize rewind fork params")
                             .into(),
                     );
                     match acp_send(request, &tx).await {
                         Ok(resp) => {
-                            let wrapper: serde_json::Value = serde_json::from_str(
-                                    resp.0.get(),
-                                )
+                            let wrapper: serde_json::Value = serde_json::from_str(resp.0.get())
                                 .unwrap_or_default();
-                            let result_val = wrapper
-                                .get("result")
-                                .cloned()
-                                .unwrap_or(wrapper.clone());
-                            match serde_json::from_value::<
-                                crate::views::rewind::RewindResponse,
-                            >(result_val) {
-                                Ok(r) => {
-                                    TaskResult::RewindExecuteComplete {
-                                        agent_id,
-                                        response: r,
-                                    }
-                                }
-                                Err(e) => {
-                                    TaskResult::RewindExecuteFailed {
-                                        agent_id,
-                                        error: format!("invalid response: {e}"),
-                                    }
-                                }
+                            let result = wrapper.get("result").unwrap_or(&wrapper);
+                            let summary = result
+                                .get("branchSummary")
+                                .and_then(serde_json::Value::as_str)
+                                .map(str::to_owned);
+                            match crate::app::session_startup::fork_response_new_session_id(
+                                resp.0.get(),
+                            ) {
+                                Some(new_session_id) => TaskResult::RewindBranchReady {
+                                    agent_id,
+                                    parent_session_id: session_id,
+                                    new_session_id: acp::SessionId::new(new_session_id),
+                                    cwd,
+                                    summary,
+                                },
+                                None => TaskResult::RewindExecuteFailed {
+                                    agent_id,
+                                    error: "rewind branch response missing newSessionId".into(),
+                                },
                             }
                         }
-                        Err(e) => {
-                            TaskResult::RewindExecuteFailed {
-                                agent_id,
-                                error: sanitize_user_error(&e.to_string()),
-                            }
-                        }
+                        Err(e) => TaskResult::RewindExecuteFailed {
+                            agent_id,
+                            error: sanitize_user_error(&e.to_string()),
+                        },
                     }
                 });
         }
@@ -4788,6 +4820,7 @@ pub(crate) fn execute(
             parent_cwd,
             parent_is_worktree,
             new_session_id,
+            branch_label,
         } => {
             let tx = acp_tx.clone();
             tasks
@@ -4811,6 +4844,13 @@ pub(crate) fn execute(
                         new_session_id.as_deref(),
                         parent_is_worktree,
                     );
+                    let mut payload = payload;
+                    if let Some(label) = branch_label
+                        && let Some(object) = payload.as_object_mut()
+                    {
+                        object.insert("sessionKind".into(), serde_json::json!("branch"));
+                        object.insert("branchLabel".into(), serde_json::json!(label));
+                    }
                     let req = acp::ExtRequest::new(
                         "x.ai/session/fork",
                         serde_json::value::to_raw_value(&payload)

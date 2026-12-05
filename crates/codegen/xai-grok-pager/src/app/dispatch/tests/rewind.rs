@@ -847,3 +847,49 @@ fn fallback_path_returns_correct_idx_when_prompt_index_is_none() {
         Some(charlie_idx)
     );
 }
+
+#[test]
+fn direct_rewind_point_prepares_non_destructive_branch() {
+    let mut app = app_with_two_turns();
+    let id = AgentId(0);
+    let effects = dispatch(Action::RewindAt(1), &mut app);
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::RewindExecute { agent_id, session_id, target_prompt_index: 1, .. }]
+            if *agent_id == id && session_id.0.as_ref() == "sess"
+    ));
+    assert_eq!(
+        agent_ref(&app, id).scrollback.len(),
+        4,
+        "dispatch never truncates the displayed source"
+    );
+}
+
+#[test]
+fn rewind_branch_ready_switches_session_without_truncating_source_files() {
+    let mut app = app_with_two_turns();
+    let id = AgentId(0);
+    let effects = dispatch(
+        Action::TaskComplete(TaskResult::RewindBranchReady {
+            agent_id: id,
+            parent_session_id: acp::SessionId::new("sess"),
+            new_session_id: acp::SessionId::new("rewound-child"),
+            cwd: std::path::PathBuf::from("/work"),
+            summary: Some("side branch findings".into()),
+        }),
+        &mut app,
+    );
+    assert_eq!(
+        agent_ref(&app, id)
+            .session
+            .session_id
+            .as_ref()
+            .unwrap()
+            .0
+            .as_ref(),
+        "rewound-child"
+    );
+    assert!(
+        matches!(effects.as_slice(), [Effect::LoadSession { session_id, .. }] if session_id == "rewound-child")
+    );
+}

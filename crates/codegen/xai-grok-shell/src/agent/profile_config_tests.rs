@@ -234,3 +234,52 @@ fn cli_primary_overrides_mode_and_legacy_configuration() {
         Some(ReasoningEffort::Max)
     );
 }
+
+#[test]
+fn session_tree_defaults_to_manual_and_agent_mode_is_explicit() {
+    let config =
+        crate::agent::config::Config::new_from_toml_cfg(&toml::Value::Table(toml::map::Map::new()))
+            .unwrap();
+    assert_eq!(
+        config.resolve_profile().unwrap().session_tree,
+        crate::agent::profile::SessionTreeMode::Manual
+    );
+
+    let config = crate::agent::config::Config::new_from_toml_cfg(
+        &toml::toml! {
+            session_tree = "agent"
+        }
+        .into(),
+    )
+    .unwrap();
+    assert!(
+        config
+            .resolve_profile()
+            .unwrap()
+            .session_tree
+            .allows_agent()
+    );
+}
+
+#[test]
+fn behavior_overrides_session_tree_mode() {
+    let config = crate::agent::config::Config::new_from_toml_cfg(
+        &toml::toml! {
+            session_tree = "agent"
+            default_mode = "careful"
+            [behaviors.base]
+            session_tree = "agent"
+            [behaviors.restricted]
+            inherits = "base"
+            session_tree = "off"
+            [modes.careful]
+            behavior = { id = "restricted" }
+        }
+        .into(),
+    )
+    .unwrap();
+    assert_eq!(
+        config.resolve_profile().unwrap().session_tree,
+        crate::agent::profile::SessionTreeMode::Off
+    );
+}

@@ -55,6 +55,95 @@ pub(in crate::app::dispatch) fn dispatch_fork(
         }
     }
 }
+pub(in crate::app::dispatch) fn dispatch_session_branch(
+    app: &mut AppView,
+    label: Option<String>,
+) -> Vec<Effect> {
+    let mut effects = dispatch_fork_resolved(app, false, None);
+    for effect in &mut effects {
+        if let Effect::ForkSession {
+            branch_label: slot, ..
+        } = effect
+        {
+            *slot = label.clone();
+        }
+    }
+    effects
+}
+
+pub(in crate::app::dispatch) fn dispatch_session_tree(app: &mut AppView) -> Vec<Effect> {
+    let ActiveView::Agent(agent_id) = app.active_view else {
+        app.show_toast("/tree only works inside a session");
+        return vec![];
+    };
+    let Some(session_id) = app
+        .agents
+        .get(&agent_id)
+        .and_then(|agent| agent.session.session_id.clone())
+    else {
+        app.show_toast("Cannot show tree: session is still being created");
+        return vec![];
+    };
+    vec![Effect::FetchSessionTree {
+        agent_id,
+        session_id,
+    }]
+}
+
+pub(in crate::app::dispatch) fn handle_session_tree_loaded(
+    app: &mut AppView,
+    agent_id: AgentId,
+    tree: serde_json::Value,
+) -> Vec<Effect> {
+    let Some(agent) = app.agents.get_mut(&agent_id) else {
+        return vec![];
+    };
+    let root = tree
+        .get("root_session_id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("unknown");
+    let active = tree
+        .get("active_session_id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("unknown");
+    let mut lines = vec![format!("Session tree {root} (active: {active})")];
+    if let Some(branches) = tree.get("branches").and_then(serde_json::Value::as_array) {
+        for branch in branches {
+            let id = branch
+                .get("session_id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("unknown");
+            let label = branch
+                .get("branch_label")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("unlabeled");
+            let point = branch
+                .get("branch_point")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("root");
+            let marker = if id == active { "*" } else { " " };
+            lines.push(format!("{marker} {id} — {label} (from {point})"));
+        }
+    }
+    if let Some(summaries) = tree.get("summaries").and_then(serde_json::Value::as_array) {
+        for summary in summaries {
+            let id = summary
+                .get("session_id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("unknown");
+            let text = summary
+                .get("summary")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            lines.push(format!("Summary {id}: {text}"));
+        }
+    }
+    agent
+        .scrollback
+        .push_block(RenderBlock::system(lines.join("\n")));
+    vec![]
+}
+
 /// If `persist_mode` is `Some`, write `mode` into `*field` and append a [`Effect::PersistWorktreeMode`] to `effects` with the given `config_key`.
 pub(in crate::app::dispatch) fn apply_persist_worktree_mode(
     field: &mut crate::app::app_view::WorktreeMode,
@@ -233,6 +322,7 @@ pub(in crate::app::dispatch) fn dispatch_fork_resolved(
             parent_cwd,
             parent_is_worktree,
             new_session_id: None,
+            branch_label: None,
         }]
     }
 }
@@ -352,6 +442,7 @@ pub(in crate::app::dispatch) fn dispatch_startup_fork_session(
         parent_cwd: cwd,
         parent_is_worktree,
         new_session_id,
+        branch_label: None,
     });
     effects
 }
