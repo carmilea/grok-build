@@ -2672,6 +2672,13 @@ impl SessionActor {
         }
         let _clear_turn_span_id = ClearTurnSpanId(&self.current_turn_span_id);
         let conv_turn_start = std::time::Instant::now();
+        let hook_prompt_id = self
+            .state
+            .lock()
+            .await
+            .running_prompt_id()
+            .unwrap_or(req_id)
+            .to_string();
         let conv_turn_clock = DualClock::now();
         let turn_phases = self.turn_phases.clone();
         turn_phases.start();
@@ -3062,7 +3069,10 @@ impl SessionActor {
                     "loop_index": loop_index,
                 })),
             );
-            let mut request = self.apply_replay_projection(request);
+            let request = self.apply_replay_projection(request);
+            let mut request = self
+                .transform_request_context(request, &hook_prompt_id, loop_index)
+                .await;
             request.x_grok_session_id = Some(self.session_info.id.to_string());
             request.x_grok_turn_idx =
                 Some(self.chat_state_handle.get_prompt_index().await.to_string());
@@ -3128,6 +3138,13 @@ impl SessionActor {
             let (response, latency) = match model_sampler_outcome {
                 Ok(SamplerTurnOutcome::Response(r, latency)) => {
                     salvage.response_arrived();
+                    self.dispatch_response_accepted(
+                        &r,
+                        &hook_prompt_id,
+                        loop_index,
+                        request.model.clone().unwrap_or_default(),
+                    )
+                    .await;
                     (r, latency)
                 }
                 Err(error) => {

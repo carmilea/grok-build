@@ -438,6 +438,8 @@ pub enum SessionCommand {
         /// Cancel-and-send: cancel the running turn and run this prompt next.
         /// Also derived server-side during an interruptible wait (see [`SessionActor::queue_input`]).
         send_now: bool,
+        /// Explicit per-prompt FollowUp, used by the inverse mid-turn-input key.
+        force_follow_up: bool,
         /// Actor-authoritative admission and deferred fallback for terminal task wakes.
         admission: Option<TaskWakeAdmission>,
         tool_overrides_update: Option<xai_grok_sampling_types::ToolOverridesUpdate>,

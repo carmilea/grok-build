@@ -30,6 +30,7 @@ pub(crate) struct QueueInputRequest {
     pub(crate) verbatim: bool,
     pub(crate) json_schema: Option<serde_json::Value>,
     pub(crate) send_now: bool,
+    pub(crate) force_follow_up: bool,
     pub(crate) task_wake_fallback: Option<TaskWakeFallback>,
     pub(crate) tool_overrides_update: Option<xai_grok_sampling_types::ToolOverridesUpdate>,
     pub(crate) respond_to: oneshot::Sender<PromptTurnResult>,
@@ -75,6 +76,7 @@ impl QueueInputRequest {
             verbatim: false,
             json_schema: None,
             send_now: false,
+            force_follow_up: false,
             task_wake_fallback: None,
             tool_overrides_update: None,
             respond_to,
@@ -112,7 +114,7 @@ impl SessionActor {
     #[must_use = "true means the caller must cancel the running turn"]
     pub(super) async fn queue_input(&self, request: QueueInputRequest) -> bool {
         let QueueInputRequest {
-            prompt_blocks,
+            mut prompt_blocks,
             prompt_id,
             input_origin,
             prompt_mode,
@@ -123,6 +125,7 @@ impl SessionActor {
             verbatim,
             json_schema,
             send_now,
+            force_follow_up,
             task_wake_fallback,
             tool_overrides_update,
             respond_to,
@@ -132,6 +135,15 @@ impl SessionActor {
             traceparent,
         } = request;
         tracing::info!("queueing prompt: {prompt_id}");
+        if force_follow_up {
+            for block in &mut prompt_blocks {
+                if let acp::ContentBlock::Text(text) = block {
+                    let mut meta = text.meta.clone().unwrap_or_default();
+                    meta.insert("midTurnInput".into(), serde_json::json!("follow_up"));
+                    text.meta = Some(meta);
+                }
+            }
+        }
         let queue_depth = { self.state.lock().await.pending_inputs.len() };
         xai_grok_telemetry::unified_log::info(
             "shell.prompt.queued",
@@ -220,8 +232,13 @@ impl SessionActor {
                 (trace_gcs_config, artifact_tracker)
             };
 
+        let force_follow_up = force_follow_up
+            || prompt_blocks.iter().any(|block| {
+                matches!(block, acp::ContentBlock::Text(text) if text.meta.as_ref().and_then(|meta| meta.get("midTurnInput")).and_then(serde_json::Value::as_str) == Some("follow_up"))
+            });
         // Sampled before the lock: resolving it can touch disk.
-        let follow_up_steer = crate::util::config::follow_up_steer_enabled().await;
+        let follow_up_steer =
+            !force_follow_up && crate::util::config::follow_up_steer_enabled().await;
 
         let mut state = self.state.lock().await;
 
@@ -706,6 +723,9 @@ impl SessionActor {
             if !item.is_queue_editable()
                 || Self::extract_bash_command(&item.prompt_blocks).is_some()
                 || item.send_now
+                || item.prompt_blocks.iter().any(|block| {
+                    matches!(block, acp::ContentBlock::Text(text) if text.meta.as_ref().and_then(|meta| meta.get("midTurnInput")).and_then(serde_json::Value::as_str) == Some("follow_up"))
+                })
                 || state.edit_holds.contains_key(&item.prompt_id)
                 || item_owner != running_owner.as_deref()
                 || item.tool_overrides_update.is_some()

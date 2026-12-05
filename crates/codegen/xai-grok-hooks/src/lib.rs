@@ -10,8 +10,9 @@
 //!
 //! ## Scope
 //!
-//! - Event types: `session_start`, `pre_tool_use`, `post_tool_use`, `user_prompt_submit`, `stop`/`subagent_stop`, `notification`, `session_end`
+//! - Event types: session, prompt, tool, turn-end, compaction, and agent-loop events (`request_build`, `response_accepted`, model/behavior/mode changes, branch/rewind, and swarm board posts)
 //! - Both command-backed and HTTP hooks
+//! - `request_build` hooks can transform only the detached request context
 //! - `pre_tool_use` hooks can allow/ask/deny and rewrite tool input via `updatedInput`
 //! - Prompt and stop gates can block
 //! - Fail-open by default: a hook error never blocks

@@ -86,6 +86,46 @@ hook_events! {
         aliases: ["UserPromptSubmit", "user_prompt_submit", "beforeSubmitPrompt"],
         traits: (Prompt, Ignored, true),
     },
+    RequestBuild {
+        display: "request_build",
+        aliases: ["RequestBuild", "request_build", "requestBuild", "beforeRequestBuild"],
+        traits: (RequestBuild, Tested, true),
+    },
+    ResponseAccepted {
+        display: "response_accepted",
+        aliases: ["ResponseAccepted", "response_accepted", "responseAccepted"],
+        traits: (Observe, Tested, true),
+    },
+    ModelChange {
+        display: "model_change",
+        aliases: ["ModelChange", "model_change", "modelChange"],
+        traits: (Observe, Tested, true),
+    },
+    BehaviorChange {
+        display: "behavior_change",
+        aliases: ["BehaviorChange", "behavior_change", "behaviorChange"],
+        traits: (Observe, Tested, true),
+    },
+    ModeSwitch {
+        display: "mode_switch",
+        aliases: ["ModeSwitch", "mode_switch", "modeSwitch"],
+        traits: (Observe, Tested, true),
+    },
+    SessionBranch {
+        display: "session_branch",
+        aliases: ["SessionBranch", "session_branch", "sessionBranch", "Branch"],
+        traits: (Observe, Tested, true),
+    },
+    Rewind {
+        display: "rewind",
+        aliases: ["Rewind", "rewind"],
+        traits: (Observe, Tested, true),
+    },
+    SwarmBoardPost {
+        display: "swarm_board_post",
+        aliases: ["SwarmBoardPost", "swarm_board_post", "swarmBoardPost"],
+        traits: (Observe, Tested, true),
+    },
     PreToolUse {
         display: "pre_tool_use",
         aliases: [
@@ -182,6 +222,8 @@ hook_events! {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GateKind {
     Observe,
+    /// Request-build hooks may replace only the request context, never stored history.
+    RequestBuild,
     Tool,
     Stop,
     PostTool,
@@ -537,6 +579,68 @@ pub enum HookPayload {
         #[serde(rename = "subagentType", skip_serializing_if = "Option::is_none")]
         subagent_type: Option<String>,
     },
+    RequestBuild {
+        context: serde_json::Value,
+        #[serde(rename = "contextTruncated")]
+        context_truncated: bool,
+        #[serde(rename = "modelId")]
+        model_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        behavior: Option<String>,
+        #[serde(rename = "loopIndex")]
+        loop_index: u64,
+    },
+    ResponseAccepted {
+        response: serde_json::Value,
+        #[serde(rename = "responseTruncated")]
+        response_truncated: bool,
+        #[serde(rename = "modelId")]
+        model_id: String,
+        #[serde(rename = "loopIndex")]
+        loop_index: u64,
+    },
+    ModelChange {
+        #[serde(rename = "previousModelId", skip_serializing_if = "Option::is_none")]
+        previous_model_id: Option<String>,
+        #[serde(rename = "modelId")]
+        model_id: String,
+    },
+    BehaviorChange {
+        #[serde(rename = "previousBehavior", skip_serializing_if = "Option::is_none")]
+        previous_behavior: Option<String>,
+        behavior: String,
+    },
+    ModeSwitch {
+        #[serde(rename = "previousMode", skip_serializing_if = "Option::is_none")]
+        previous_mode: Option<String>,
+        mode: String,
+    },
+    SessionBranch {
+        #[serde(rename = "branchId")]
+        branch_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
+        #[serde(rename = "parentBranchId", skip_serializing_if = "Option::is_none")]
+        parent_branch_id: Option<String>,
+        source: String,
+    },
+    Rewind {
+        #[serde(rename = "targetPromptIndex")]
+        target_prompt_index: u64,
+        mode: String,
+    },
+    SwarmBoardPost {
+        #[serde(rename = "runId")]
+        run_id: String,
+        sequence: u64,
+        #[serde(rename = "authorAgentId")]
+        author_agent_id: String,
+        #[serde(rename = "addresseeAgentId", skip_serializing_if = "Option::is_none")]
+        addressee_agent_id: Option<String>,
+        body: String,
+        #[serde(rename = "createdAtMs")]
+        created_at_ms: i64,
+    },
     Notification {
         #[serde(rename = "notificationType")]
         notification_type: String,
@@ -606,6 +710,15 @@ impl HookPayload {
             | Self::PreCompact { source }
             | Self::PostCompact { source } => source,
             Self::SessionEnd { reason, .. } => reason,
+            Self::RequestBuild { model_id, .. } | Self::ResponseAccepted { model_id, .. } => {
+                model_id
+            }
+            Self::ModelChange { model_id, .. } => model_id,
+            Self::BehaviorChange { behavior, .. } => behavior,
+            Self::ModeSwitch { mode, .. } => mode,
+            Self::SessionBranch { source, .. } => source,
+            Self::Rewind { mode, .. } => mode,
+            Self::SwarmBoardPost { run_id, .. } => run_id,
             Self::StopFailure { error, .. } => return Some(error.as_ref()),
             Self::StopCancelled { reason, .. } => return Some(reason.as_ref()),
             Self::Stop { .. } | Self::UserPromptSubmit { .. } => return None,
@@ -676,6 +789,30 @@ mod tests {
             ("SubagentEnd", "subagent_end", HookEventName::SubagentEnd),
             ("PreCompact", "pre_compact", HookEventName::PreCompact),
             ("PostCompact", "post_compact", HookEventName::PostCompact),
+            ("RequestBuild", "request_build", HookEventName::RequestBuild),
+            (
+                "ResponseAccepted",
+                "response_accepted",
+                HookEventName::ResponseAccepted,
+            ),
+            ("ModelChange", "model_change", HookEventName::ModelChange),
+            (
+                "BehaviorChange",
+                "behavior_change",
+                HookEventName::BehaviorChange,
+            ),
+            ("ModeSwitch", "mode_switch", HookEventName::ModeSwitch),
+            (
+                "SessionBranch",
+                "session_branch",
+                HookEventName::SessionBranch,
+            ),
+            ("Rewind", "rewind", HookEventName::Rewind),
+            (
+                "SwarmBoardPost",
+                "swarm_board_post",
+                HookEventName::SwarmBoardPost,
+            ),
         ];
 
         for (pascal, snake, expected) in cases {

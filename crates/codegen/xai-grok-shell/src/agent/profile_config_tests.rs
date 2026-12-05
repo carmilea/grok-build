@@ -14,6 +14,39 @@ fn orchestration_defaults_to_explicit_and_deserializes_opt_ins() {
 }
 
 #[test]
+fn mid_turn_input_resolves_behavior_inheritance_mode_override_and_queue_default() {
+    let raw: toml::Value = toml::from_str(
+        r#"
+        [models]
+        default = "primary"
+        [behaviors.base]
+        mid_turn_input = "steer"
+        [behaviors.child]
+        inherits = "base"
+        [modes.work]
+        behavior = { id = "child" }
+        "#,
+    )
+    .unwrap();
+    let mut config = Config::new_from_toml_cfg(&raw).unwrap();
+    config.default_mode = Some("work".into());
+    let resolved = config.resolve_profile().unwrap();
+    assert_eq!(resolved.mid_turn_input.as_deref(), Some("steer"));
+    assert_eq!(
+        crate::util::config::follow_up_behavior_from_config(&config),
+        "steer"
+    );
+
+    let plain =
+        Config::new_from_toml_cfg(&toml::from_str("[models]\ndefault='p'\n").unwrap()).unwrap();
+    assert_eq!(plain.resolve_profile().unwrap().mid_turn_input, None);
+    assert_eq!(
+        crate::util::config::follow_up_behavior_from_config(&plain),
+        "queue"
+    );
+}
+
+#[test]
 fn typed_roles_and_modes_resolve_from_real_config_parser() {
     let raw: toml::Value = toml::from_str(
         r#"

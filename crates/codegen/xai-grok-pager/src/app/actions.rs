@@ -155,6 +155,8 @@ pub enum Action {
     },
     /// Send the current prompt text to the agent.
     SendPrompt(String),
+    /// Inverse-key submission when Steer is the default: this row remains a follow-up.
+    SendPromptFollowUp(String),
     /// Post-turn plan revise: send notes without consuming the pre-review draft.
     /// [`Self::SendPrompt`] would wipe that draft and drain its images into the
     /// revision turn.
@@ -168,12 +170,18 @@ pub enum Action {
     /// Behaves identically to `SendPrompt` (same registry resolution, same effect outputs) but skips the `prompt.set_text("")` calls.
     SendSlashCommandPreservingDraft(String),
     /// Send a mid-turn interjection without canceling the running turn.
-    /// Reserved for text that answers the running turn (plan-review comments, permission follow-ups); user send-now takes [`Self::SendPromptNow`].
+    /// Used by plan-review comments, permission follow-ups, and Queue-default inverse-key steering.
     Interject {
         text: String,
         /// Pasted images riding along with the interjection.
         /// Empty for producers that carry plain text (plan-review comments, etc.).
         images: Vec<crate::prompt_images::PastedImage>,
+    },
+    /// Queue-default inverse-key steering, including composer image notices.
+    Steer {
+        text: String,
+        images: Vec<crate::prompt_images::PastedImage>,
+        image_notice: Option<String>,
     },
     /// Approve a finished CreatePlan turn. Starts a new Agent turn via `ExecutePlanAction`.
     ExecutePlan {
@@ -182,7 +190,7 @@ pub enum Action {
         plan_file_uri: Option<String>,
     },
     /// Cancel-and-send: cancel the running turn (background tasks and queued rows survive shell-side) and run this text as the next prompt turn.
-    /// The send-now chord, empty-composer Enter on a queued local row, and the deferred-paste re-issue produce this.
+    /// The empty-composer chord, queue-row Send now, and explicit forced sends produce this.
     SendPromptNow {
         text: String,
         /// Pasted images riding along with the prompt.
@@ -1566,6 +1574,8 @@ pub enum Effect {
         /// Stamped into the content block `_meta` (`skillTokenRanges`) when non-empty so replay restyles the echo like the composer did.
         /// Contract: the offsets index the block's `text` displayed verbatim, never combined with a `displayText` override.
         skill_token_ranges: Vec<std::ops::Range<usize>>,
+        /// Per-prompt inverse of Steer; emitted as `_meta.midTurnInput = "follow_up"`.
+        force_follow_up: bool,
     },
     /// `session/prompt` with `_meta.executePlan` after a post-turn plan approve
     ExecutePlan {

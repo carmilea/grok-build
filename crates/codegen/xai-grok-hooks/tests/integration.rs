@@ -758,3 +758,79 @@ async fn lenient_parsing_with_mixed_claude_events() {
     .await;
     assert_eq!(result.decision, HookDecision::Allow);
 }
+
+fn request_build_envelope() -> HookEventEnvelope {
+    HookEventEnvelope {
+        hook_event_name: HookEventName::RequestBuild,
+        session_id: "test-session".into(),
+        cwd: "/tmp".into(),
+        workspace_root: "/tmp".into(),
+        timestamp: "2025-01-01T00:00:00Z".into(),
+        transcript_path: None,
+        client_identifier: None,
+        prompt_id: Some("prompt-1".into()),
+        permission_mode: None,
+        payload: HookPayload::RequestBuild {
+            context: serde_json::json!([{"marker": "before"}]),
+            context_truncated: false,
+            model_id: "model-1".into(),
+            behavior: Some("behavior-1".into()),
+            loop_index: 0,
+        },
+    }
+}
+
+#[tokio::test]
+async fn request_build_runs_real_shell_and_transforms_only_returned_context() {
+    let dir = tempfile::tempdir().unwrap();
+    write_hook(
+        dir.path(),
+        "request.json",
+        r#"{"hooks":{"RequestBuild":[{"hooks":[{"type":"command","command":"printf '%s' '{\"context\":[{\"marker\":\"after\"}]}'"}]}]}}"#,
+    );
+    let (registry, errors) = load_hooks(Some(dir.path()), None);
+    assert!(errors.is_empty(), "{errors:?}");
+    let ctx = RunContext {
+        session_id: "test",
+        workspace_root: dir.path().to_str().unwrap(),
+        process_scope: None,
+        disabled: Default::default(),
+    };
+    let result =
+        dispatcher::dispatch_request_build(&registry, &request_build_envelope(), &ctx).await;
+    assert_eq!(
+        result.context,
+        Some(serde_json::json!([{"marker": "after"}]))
+    );
+    assert!(matches!(
+        result.results.as_slice(),
+        [xai_grok_hooks::result::HookRunResult::Success { .. }]
+    ));
+}
+
+#[tokio::test]
+async fn failing_request_build_shell_never_blocks_or_erases_context() {
+    let dir = tempfile::tempdir().unwrap();
+    write_hook(
+        dir.path(),
+        "request.json",
+        r#"{"hooks":{"RequestBuild":[{"hooks":[{"type":"command","command":"echo boom >&2; exit 1"}]}]}}"#,
+    );
+    let (registry, errors) = load_hooks(Some(dir.path()), None);
+    assert!(errors.is_empty(), "{errors:?}");
+    let ctx = RunContext {
+        session_id: "test",
+        workspace_root: dir.path().to_str().unwrap(),
+        process_scope: None,
+        disabled: Default::default(),
+    };
+    let envelope = request_build_envelope();
+    let original = envelope.payload.match_value().map(str::to_string);
+    let result = dispatcher::dispatch_request_build(&registry, &envelope, &ctx).await;
+    assert_eq!(result.context, None);
+    assert_eq!(envelope.payload.match_value().map(str::to_string), original);
+    assert!(matches!(
+        result.results.as_slice(),
+        [xai_grok_hooks::result::HookRunResult::Failed { .. }]
+    ));
+}

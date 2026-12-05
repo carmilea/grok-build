@@ -554,6 +554,9 @@ pub(super) fn maybe_drain_queue(agent: &mut AgentView, notices: &mut Vec<String>
                 let mut tb = acp::TextContent::new(queued.text);
                 let map = tb.meta.get_or_insert_with(acp::Meta::new);
                 xai_prompt_queue::stamp_combined_display_texts(map, &combined_segs);
+                if queued.force_follow_up {
+                    map.insert("midTurnInput".into(), serde_json::json!("follow_up"));
+                }
                 vec![Effect::SendPromptBlocks {
                     agent_id,
                     session_id,
@@ -568,6 +571,7 @@ pub(super) fn maybe_drain_queue(agent: &mut AgentView, notices: &mut Vec<String>
                     text: queued.text,
                     prompt_id,
                     skill_token_ranges: queued.skill_token_ranges,
+                    force_follow_up: queued.force_follow_up,
                 }]
             };
             QueueDrain {
@@ -1291,6 +1295,7 @@ pub(super) fn dispatch_run_edited_queued_command(
             /* consume_input */ false,
             /* literal */ false,
             /* is_follow_up */ false,
+            /* force_follow_up */ false,
         ));
     }
     // The edit lock is released either way, so a command that starts no turn (or a refusal that keeps the row) must not strand the queue

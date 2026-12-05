@@ -245,7 +245,8 @@ async fn dispatch_sequential_gate(
                 }
                 HookRunnerResult::Success
                 | HookRunnerResult::Stop(_)
-                | HookRunnerResult::PostToolUse { .. } => {
+                | HookRunnerResult::PostToolUse { .. }
+                | HookRunnerResult::RequestBuild { .. } => {
                     tracing::info!(
                         hook_name = %spec.name,
                         elapsed_ms = elapsed.as_millis() as u64,
@@ -377,6 +378,115 @@ pub async fn dispatch_prompt_gate(
         results: outcome.results,
     }
 }
+
+#[derive(Debug, Default)]
+pub struct RequestBuildResult {
+    /// The last healthy transform. Each hook receives the previous hook's context.
+    pub context: Option<serde_json::Value>,
+    pub results: Vec<HookRunResult>,
+}
+
+/// RequestBuild is a bounded, fail-open context transform, never a gate.
+/// Callers validate the returned value against their concrete request type.
+pub async fn dispatch_request_build(
+    registry: &HookRegistry,
+    envelope: &HookEventEnvelope,
+    ctx: &RunContext<'_>,
+) -> RequestBuildResult {
+    let event = HookEventName::RequestBuild;
+    let hooks = registry.hooks_for_canonical(event);
+    let mut out = RequestBuildResult::default();
+    if hooks.is_empty() {
+        return out;
+    }
+    let span = dispatch_span(event, hooks.len());
+    async {
+        let mut current = envelope.clone();
+        for spec in hooks {
+            if !eligible_or_record_skip(
+                spec,
+                current.payload.match_value(),
+                &mut out.results,
+                ctx.disabled(),
+            ) {
+                continue;
+            }
+            let hook_span = hook_run_span(spec, event);
+            let (result, elapsed, http_info, system_message) =
+                runner::run_hook(spec, &current, ctx, GateKind::RequestBuild)
+                    .instrument(hook_span.clone())
+                    .await;
+            let _in_hook = hook_span.enter();
+            match result {
+                HookRunnerResult::RequestBuild { context } => {
+                    current.payload = crate::event::HookPayload::RequestBuild {
+                        context: context.clone(),
+                        context_truncated: false,
+                        model_id: match &envelope.payload {
+                            crate::event::HookPayload::RequestBuild { model_id, .. } => {
+                                model_id.clone()
+                            }
+                            _ => String::new(),
+                        },
+                        behavior: match &envelope.payload {
+                            crate::event::HookPayload::RequestBuild { behavior, .. } => {
+                                behavior.clone()
+                            }
+                            _ => None,
+                        },
+                        loop_index: match &envelope.payload {
+                            crate::event::HookPayload::RequestBuild { loop_index, .. } => {
+                                *loop_index
+                            }
+                            _ => 0,
+                        },
+                    };
+                    out.context = Some(context);
+                    out.results.push(HookRunResult::Success {
+                        hook_name: spec.name.clone(),
+                        elapsed,
+                        http_info,
+                        system_message,
+                    });
+                }
+                HookRunnerResult::Failed(error) => {
+                    tracing::warn!(
+                        hook_name = %spec.name,
+                        hook_failure = %error,
+                        "request_build hook failed; keeping context (fail-open)"
+                    );
+                    out.results.push(HookRunResult::Failed {
+                        hook_name: spec.name.clone(),
+                        error,
+                        elapsed,
+                        http_info,
+                        system_message,
+                    });
+                }
+                HookRunnerResult::Success
+                | HookRunnerResult::Allow { .. }
+                | HookRunnerResult::Ask { .. }
+                | HookRunnerResult::Defer
+                | HookRunnerResult::Deny { .. }
+                | HookRunnerResult::Block { .. }
+                | HookRunnerResult::Stop(_)
+                | HookRunnerResult::PostToolUse { .. } => {
+                    out.results.push(HookRunResult::Success {
+                        hook_name: spec.name.clone(),
+                        elapsed,
+                        http_info,
+                        system_message,
+                    });
+                }
+            }
+        }
+        record_dispatch_counts(&span, &out.results);
+        out
+    }
+    .instrument(span.clone())
+    .await
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StopBlock {
     pub hook_name: String,
@@ -569,7 +679,8 @@ pub async fn dispatch_stop(
                 | HookRunnerResult::Defer
                 | HookRunnerResult::Deny { .. }
                 | HookRunnerResult::Block { .. }
-                | HookRunnerResult::PostToolUse { .. } => {
+                | HookRunnerResult::PostToolUse { .. }
+                | HookRunnerResult::RequestBuild { .. } => {
                     out.results.push(HookRunResult::Success {
                         hook_name: spec.name.clone(),
                         elapsed,
@@ -815,7 +926,8 @@ pub async fn dispatch_post_tool_use(
                 | HookRunnerResult::Defer
                 | HookRunnerResult::Deny { .. }
                 | HookRunnerResult::Block { .. }
-                | HookRunnerResult::Stop(_) => {
+                | HookRunnerResult::Stop(_)
+                | HookRunnerResult::RequestBuild { .. } => {
                     out.results.push(HookRunResult::Success {
                         hook_name: spec.name.clone(),
                         elapsed,
@@ -920,7 +1032,8 @@ pub async fn dispatch_post_tool_use_failure(
                 | HookRunnerResult::Defer
                 | HookRunnerResult::Deny { .. }
                 | HookRunnerResult::Block { .. }
-                | HookRunnerResult::Stop(_) => {
+                | HookRunnerResult::Stop(_)
+                | HookRunnerResult::RequestBuild { .. } => {
                     out.results.push(HookRunResult::Success {
                         hook_name: spec.name.clone(),
                         elapsed,
@@ -1017,7 +1130,9 @@ pub async fn dispatch_non_blocking(
                         system_message,
                     });
                 }
-                HookRunnerResult::Stop(_) | HookRunnerResult::PostToolUse { .. } => {
+                HookRunnerResult::Stop(_)
+                | HookRunnerResult::PostToolUse { .. }
+                | HookRunnerResult::RequestBuild { .. } => {
                     results.push(HookRunResult::Failed {
                         hook_name: spec.name.clone(),
                         error: "a gate hook result routed to the observe dispatch".to_string(),
@@ -2145,6 +2260,14 @@ mod tests {
             (HookEventName::SubagentEnd, "hook.subagent_stop"),
             (HookEventName::PreCompact, "hook.pre_compact"),
             (HookEventName::PostCompact, "hook.post_compact"),
+            (HookEventName::RequestBuild, "hook.request_build"),
+            (HookEventName::ResponseAccepted, "hook.response_accepted"),
+            (HookEventName::ModelChange, "hook.model_change"),
+            (HookEventName::BehaviorChange, "hook.behavior_change"),
+            (HookEventName::ModeSwitch, "hook.mode_switch"),
+            (HookEventName::SessionBranch, "hook.session_branch"),
+            (HookEventName::Rewind, "hook.rewind"),
+            (HookEventName::SwarmBoardPost, "hook.swarm_board_post"),
         ];
 
         let total_variants = |e: HookEventName| -> usize {
@@ -2160,11 +2283,19 @@ mod tests {
                 | HookEventName::PermissionDenied
                 | HookEventName::UserPromptSubmit
                 | HookEventName::Notification
+                | HookEventName::RequestBuild
+                | HookEventName::ResponseAccepted
+                | HookEventName::ModelChange
+                | HookEventName::BehaviorChange
+                | HookEventName::ModeSwitch
+                | HookEventName::SessionBranch
+                | HookEventName::Rewind
+                | HookEventName::SwarmBoardPost
                 | HookEventName::SubagentStart
                 | HookEventName::SubagentStop
                 | HookEventName::SubagentEnd
                 | HookEventName::PreCompact
-                | HookEventName::PostCompact => 16,
+                | HookEventName::PostCompact => 24,
             }
         };
         assert_eq!(

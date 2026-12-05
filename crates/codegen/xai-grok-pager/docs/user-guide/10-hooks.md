@@ -90,6 +90,12 @@ Events fire at three cadences: once per session (`SessionStart`, `SessionEnd`), 
 |-------|---------------|-----------|
 | `SessionStart` | A session starts. Does not fire for a subagent's own session. | No |
 | `UserPromptSubmit` | You submit a prompt. | Yes: can block the prompt |
+| `RequestBuild` | A model request has been built. `context` contains a detached conversation-item array; `modelId`, `behavior`, and `loopIndex` identify the request. | No, but a healthy hook may transform the request context |
+| `ResponseAccepted` | A sampled response has been accepted by the turn loop. Carries `response`, `modelId`, and `loopIndex`. | No |
+| `ModelChange` / `BehaviorChange` | The live model or behavior changed. Carries previous and current identifiers. | No |
+| `ModeSwitch` | A profile mode switch committed. | No |
+| `SessionBranch` / `Rewind` | A session-tree branch or committed rewind completed. | No |
+| `SwarmBoardPost` | An accepted swarm board post was published. | No |
 | `PreToolUse` | A tool is about to run. | Yes: can deny |
 | `PostToolUse` | A tool finishes running (including a built-in logical error such as a non-zero `run_terminal_command` exit; a dispatch failure or an MCP error result fires `PostToolUseFailure` instead). | No, but it can feed the model feedback and replace the output the model sees |
 | `PostToolUseFailure` | A tool fails to dispatch, or an MCP tool returns an error result. | No, but it can feed the model `additionalContext` |
@@ -104,7 +110,13 @@ Events fire at three cadences: once per session (`SessionStart`, `SessionEnd`), 
 | `PostCompact` | Conversation compaction completes. | No |
 | `SessionEnd` | The session ends. Carries `subagentType` for a child session, so a host can tell a child's teardown from its own. | No |
 
-`SubagentEnd` is accepted as an alias for `SubagentStop`. `PreToolUse` can block a tool call, `UserPromptSubmit` can block a prompt (see below), and `Stop`/`SubagentStop` can block the agent from stopping (see [Stop Decision Control](#stop-decision-control)). `PostToolUse` runs too late to block anything, but its stdout is read: it can feed the model feedback and replace the tool output the model sees (see [PostToolUse Output](#posttooluse-output)). Every other event is passive.
+`SubagentEnd` is accepted as an alias for `SubagentStop`. `PreToolUse` can block a tool call, `UserPromptSubmit` can block a prompt (see below), and `Stop`/`SubagentStop` can block the agent from stopping (see [Stop Decision Control](#stop-decision-control)). `RequestBuild` cannot block, but can transform only the detached request context. `PostToolUse` runs too late to block anything, but its stdout is read: it can feed the model feedback and replace the tool output the model sees (see [PostToolUse Output](#posttooluse-output)). Every other event is passive.
+
+### RequestBuild Context Transforms
+
+`RequestBuild` hooks run sequentially with the normal five-second default bound. Return `{"context":[...]}` (or `hookSpecificOutput.context`) to replace the conversation items sent on that request. The next hook receives the previous healthy transform. This never edits chat state, stored history, scrollback, or the transcript. Tools, model selection, sampling parameters, and other request fields cannot be changed by this event.
+
+A crash, timeout, malformed response, invalid conversation-item array, or non-zero exit is fail-open: the last healthy context remains, a failure notice is recorded, and the model request continues. Oversized contexts are marked `contextTruncated`; transforms are disabled for that request. The other new loop events are observe-only and use the same bounded fail-open notices. SDK client callbacks currently observe these events; context transforms are supported by command and HTTP hooks.
 
 ### UserPromptSubmit Decision Control
 

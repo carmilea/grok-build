@@ -1265,6 +1265,7 @@ pub(crate) fn execute(
             text,
             prompt_id,
             skill_token_ranges,
+            force_follow_up,
         } => {
             let tx = acp_tx.clone();
             let screen_mode = session_flags.screen_mode_label;
@@ -1284,12 +1285,15 @@ pub(crate) fn execute(
                     );
                     let send_start = std::time::Instant::now();
                     let prompt = vec![plain_prompt_content_block(text, &skill_token_ranges)];
-                    let req = acp::PromptRequest::new(session_id.clone(), prompt)
-                        .meta(
-                            prompt_request_meta(&prompt_id, screen_mode)
-                                .as_object()
-                                .cloned(),
+                    let mut meta = prompt_request_meta(&prompt_id, screen_mode);
+                    if force_follow_up && let Some(map) = meta.as_object_mut() {
+                        map.insert(
+                            "midTurnInput".into(),
+                            serde_json::Value::String("follow_up".into()),
                         );
+                    }
+                    let req = acp::PromptRequest::new(session_id.clone(), prompt)
+                        .meta(meta.as_object().cloned());
                     let result = acp_send(req, &tx).await;
                     let send_elapsed_ms = send_start.elapsed().as_millis() as u64;
                     ulog::info(

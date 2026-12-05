@@ -414,12 +414,23 @@ fn dispatch_inner(action: Action, app: &mut AppView) -> Vec<Effect> {
             vec![]
         }
         Action::SendPrompt(text) => dispatch_send_prompt(app, text),
+        Action::SendPromptFollowUp(text) => {
+            super::prompt::dispatch_send_prompt_follow_up(app, text)
+        }
         Action::RevisePlan(text) => super::prompt::dispatch_revise_plan(app, text),
         Action::SubmitFollowUp(text) => dispatch_send_prompt_inner(app, text, false, true, true),
         Action::SendSlashCommandPreservingDraft(text) => {
             dispatch_send_prompt_inner(app, text, false, false, false)
         }
         Action::Interject { text, images } => {
+            super::queue::with_held_queue_flush(app, |app| dispatch_interject(app, text, images))
+        }
+        Action::Steer {
+            text,
+            images,
+            image_notice,
+        } => {
+            app.pending_image_notices.extend(image_notice);
             super::queue::with_held_queue_flush(app, |app| dispatch_interject(app, text, images))
         }
         Action::ExecutePlan {

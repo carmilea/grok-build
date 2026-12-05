@@ -637,7 +637,11 @@ pub(super) fn dispatch_send_prompt_inner(
     literal: bool,
     is_follow_up: bool,
 ) -> Vec<Effect> {
-    dispatch_send_prompt_submission(app, text, None, consume_input, literal, is_follow_up)
+    dispatch_send_prompt_submission(app, text, None, consume_input, literal, is_follow_up, false)
+}
+
+pub(super) fn dispatch_send_prompt_follow_up(app: &mut AppView, text: String) -> Vec<Effect> {
+    dispatch_send_prompt_submission(app, text, None, true, false, false, true)
 }
 
 pub(super) fn dispatch_send_prompt_submission(
@@ -647,6 +651,7 @@ pub(super) fn dispatch_send_prompt_submission(
     consume_input: bool,
     literal: bool,
     is_follow_up: bool,
+    force_follow_up: bool,
 ) -> Vec<Effect> {
     // Submitting is a fresh intent that retires any pending double-press
     // The AppView pending-action check only resets on KEY events
@@ -1270,6 +1275,7 @@ pub(super) fn dispatch_send_prompt_submission(
                 text,
                 prompt_id,
                 skill_token_ranges,
+                force_follow_up,
             });
             return effects;
         }
@@ -1277,6 +1283,9 @@ pub(super) fn dispatch_send_prompt_submission(
         agent
             .session
             .enqueue_prompt_with_skill_tokens(text.clone(), skill_token_ranges);
+        if let Some(queued) = agent.session.pending_prompts.back_mut() {
+            queued.force_follow_up = force_follow_up;
+        }
         agent.credit_limit_stashed_prompt = None;
         if consume_input {
             app.pending_image_notices

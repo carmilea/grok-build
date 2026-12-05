@@ -1607,6 +1607,11 @@ pub(crate) async fn run(
     app.auto_update = config_session_bools.auto_update;
     app.ask_user_question_timeout_enabled = config_session_bools.ask_user_question_timeout_enabled;
     crate::appearance::cache::prime(&app.current_ui);
+    if let Some(behavior) = crate::appearance::FollowUpBehavior::from_canonical(
+        &xai_grok_shell::util::config::resolved_follow_up_behavior(),
+    ) {
+        crate::appearance::cache::set_follow_up_behavior(behavior);
+    }
     crate::appearance::cache::apply_remote_keep_text_selection_default(
         remote_settings
             .as_ref()

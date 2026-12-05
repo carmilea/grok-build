@@ -37,6 +37,7 @@ pub(crate) struct HumanPromptContent {
     pub(crate) verbatim: bool,
     pub(crate) traceparent: Option<String>,
     pub(crate) json_schema: Option<serde_json::Value>,
+    pub(crate) force_follow_up: bool,
     pub(crate) tool_overrides_update: Option<xai_grok_sampling_types::ToolOverridesUpdate>,
     pub(crate) respond_to: oneshot::Sender<crate::session::commands::PromptTurnResult>,
     pub(crate) parsed_prompt_tx:
@@ -56,6 +57,7 @@ impl HumanPromptContent {
             traceparent: self.traceparent,
             json_schema: self.json_schema,
             send_now: false,
+            force_follow_up: self.force_follow_up,
             admission: None,
             tool_overrides_update: self.tool_overrides_update,
             respond_to: self.respond_to,

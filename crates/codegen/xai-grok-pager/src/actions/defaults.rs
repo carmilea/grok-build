@@ -623,9 +623,8 @@ pub(super) fn default_actions(
         // ── Prompt ───────────────────────────────────────────────────
         ActionDef {
             id: ActionId::InterjectPrompt,
-            // "send now" label: Enter queues a follow-up while a turn runs; this chord stops the current turn and runs the message as the next one
-            label: "send now",
-            description: "Send now while running (cancels the current turn)",
+            label: "send other",
+            description: "Send the other mid-turn input kind (Queue or Steer)",
             default_key: if in_apple_terminal {
                 key!('o', CONTROL)
             } else if in_vscode_family {
@@ -649,7 +648,7 @@ pub(super) fn default_actions(
             hint_key_display: None,
             requires_confirmation: false,
             long_help: Some(
-                "Sends a message to the agent mid-turn without cancelling it (interject), so you can steer or add context while it keeps working.\nPlain Enter while a turn is running queues a follow-up for later; this chord merges composer text into the current turn instead.\nWith an empty composer, bare Enter (or this chord) force-sends the top queued follow-up from the prompt: no need to focus the queue pane. On the queue pane, this chord force-sends the selected row.\nReach for it to correct course without losing the turn's progress.",
+                "Sends the opposite of your configured mid-turn input kind. With Queue (the default), composer text steers into the running turn at the next safe gap without cancelling it. With Steer, it queues a follow-up for turn end.\nWith an empty composer, the chord still force-sends the top queued follow-up. On the queue pane it remains the explicit Send now action for the selected row.",
             ),
         },
         ActionDef {

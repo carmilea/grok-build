@@ -117,6 +117,20 @@ respect_gitignore = false              # default: false; set true to make every 
 # max_parallel_video_gen_calls = 4
 ```
 
+### Mid-turn input
+
+Profile-layer behavior configuration can set mid-turn routing with `mid_turn_input = "follow_up"` (Queue) or `"steer"`. Behavior inheritance is supported; a mode's `behavior.mid_turn_input` overrides the selected behavior. The legacy `[ui].follow_up_behavior` key remains the fallback and the default is Queue:
+
+```toml
+[behaviors.my_behavior]
+mid_turn_input = "steer"
+
+[modes.focused]
+behavior = { id = "my_behavior", mid_turn_input = "follow_up" }
+```
+
+While a turn is running, plain Enter uses the configured kind. The interjection chord sends the other kind: it steers without cancelling when Queue is the default, or queues a follow-up when Steer is the default. The queue pane's explicit Send now action remains a cancel-and-send operation.
+
 ### Default agent
 
 Interactive `grok` uses `[agent]` in `config.toml` when you do not pass `--plan`, `--ask-user`, or `--agent-profile`:

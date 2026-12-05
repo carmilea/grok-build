@@ -301,6 +301,206 @@ impl SessionActor {
             .await;
     }
 
+    /// Apply RequestBuild transforms to a detached request. The chat-state actor and transcript
+    /// are never mutated; malformed or failed transforms leave the last healthy context in place.
+    pub(super) async fn transform_request_context(
+        &self,
+        mut request: xai_grok_sampling_types::ConversationRequest,
+        prompt_id: &str,
+        loop_index: u32,
+    ) -> xai_grok_sampling_types::ConversationRequest {
+        use xai_grok_hooks::event::{HookEventName, HookPayload, truncate_payload};
+        if !self.may_have_hooks_for(HookEventName::RequestBuild) {
+            return request;
+        }
+        let (context, context_truncated) = truncate_payload(
+            serde_json::to_value(&request.items).unwrap_or(serde_json::Value::Null),
+        );
+        let model_id = request
+            .model
+            .clone()
+            .unwrap_or_else(|| self.agent.borrow().definition().name.clone());
+        let behavior = Some(self.agent.borrow().definition().name.clone());
+        let envelope = self.fire_hook(
+            HookEventName::RequestBuild,
+            Some(prompt_id.to_string()),
+            HookPayload::RequestBuild {
+                context,
+                context_truncated,
+                model_id,
+                behavior,
+                loop_index: loop_index as u64,
+            },
+        );
+        let Some(registry) = self.hook_registry.borrow().clone() else {
+            return request;
+        };
+        let ctx = self.hook_run_ctx();
+        let batch = self.announce_hook_run(&registry, &envelope, &ctx);
+        let mut transformed =
+            xai_grok_hooks::dispatcher::dispatch_request_build(&registry, &envelope, &ctx).await;
+        if context_truncated && transformed.context.is_some() {
+            transformed
+                .results
+                .push(xai_grok_hooks::result::HookRunResult::Failed {
+                    hook_name: "request_build".into(),
+                    error: "context was truncated; transforms are disabled for this request".into(),
+                    elapsed: Duration::ZERO,
+                    http_info: None,
+                    system_message: None,
+                });
+            transformed.context = None;
+        }
+        if let Some(context) = transformed.context {
+            match serde_json::from_value::<Vec<ConversationItem>>(context) {
+                Ok(items) => request.items = items,
+                Err(error) => {
+                    transformed
+                        .results
+                        .push(xai_grok_hooks::result::HookRunResult::Failed {
+                            hook_name: "request_build".into(),
+                            error: format!("invalid transformed conversation context: {error}"),
+                            elapsed: Duration::ZERO,
+                            http_info: None,
+                            system_message: None,
+                        })
+                }
+            }
+        }
+        self.send_hook_execution(&batch, &transformed.results).await;
+        self.emit_hook_executed_telemetry(&batch.event_name, None, &transformed.results)
+            .await;
+        request
+    }
+
+    pub(super) async fn dispatch_response_accepted(
+        &self,
+        response: &xai_grok_sampling_types::ConversationResponse,
+        prompt_id: &str,
+        loop_index: u32,
+        model_id: String,
+    ) {
+        let response_value = serde_json::json!({
+            "items": serde_json::to_value(&response.items).unwrap_or(serde_json::Value::Null),
+            "stopReason": response.stop_reason.map(|reason| format!("{reason:?}")),
+            "messageId": response.message_id.clone(),
+            "stopMessage": response.stop_message.clone(),
+        });
+        let (response, response_truncated) =
+            xai_grok_hooks::event::truncate_payload(response_value);
+        self.dispatch_hook(
+            xai_grok_hooks::event::HookEventName::ResponseAccepted,
+            xai_grok_hooks::event::HookPayload::ResponseAccepted {
+                response,
+                response_truncated,
+                model_id,
+                loop_index: loop_index as u64,
+            },
+            Some(prompt_id),
+        )
+        .await;
+    }
+
+    pub(super) async fn dispatch_model_change(
+        &self,
+        previous_model_id: Option<String>,
+        model_id: String,
+    ) {
+        if previous_model_id.as_deref() == Some(model_id.as_str()) {
+            return;
+        }
+        self.dispatch_hook(
+            xai_grok_hooks::event::HookEventName::ModelChange,
+            xai_grok_hooks::event::HookPayload::ModelChange {
+                previous_model_id,
+                model_id,
+            },
+            None,
+        )
+        .await;
+    }
+
+    pub(super) async fn dispatch_behavior_change(
+        &self,
+        previous_behavior: Option<String>,
+        behavior: String,
+    ) {
+        if previous_behavior.as_deref() == Some(behavior.as_str()) {
+            return;
+        }
+        self.dispatch_hook(
+            xai_grok_hooks::event::HookEventName::BehaviorChange,
+            xai_grok_hooks::event::HookPayload::BehaviorChange {
+                previous_behavior,
+                behavior,
+            },
+            None,
+        )
+        .await;
+    }
+
+    /// Generic producer entry point for the modes layer.
+    #[allow(dead_code)]
+    pub(crate) async fn dispatch_mode_switch(&self, previous_mode: Option<String>, mode: String) {
+        self.dispatch_hook(
+            xai_grok_hooks::event::HookEventName::ModeSwitch,
+            xai_grok_hooks::event::HookPayload::ModeSwitch {
+                previous_mode,
+                mode,
+            },
+            None,
+        )
+        .await;
+    }
+
+    /// Generic producer entry point for the session-tree layer.
+    #[allow(dead_code)]
+    pub(crate) async fn dispatch_session_branch(
+        &self,
+        branch_id: String,
+        label: Option<String>,
+        parent_branch_id: Option<String>,
+        source: String,
+    ) {
+        self.dispatch_hook(
+            xai_grok_hooks::event::HookEventName::SessionBranch,
+            xai_grok_hooks::event::HookPayload::SessionBranch {
+                branch_id,
+                label,
+                parent_branch_id,
+                source,
+            },
+            None,
+        )
+        .await;
+    }
+
+    /// Generic producer entry point for the swarm layer's accepted board event.
+    #[allow(dead_code)]
+    pub(crate) async fn dispatch_swarm_board_post(
+        &self,
+        run_id: String,
+        sequence: u64,
+        author_agent_id: String,
+        addressee_agent_id: Option<String>,
+        body: String,
+        created_at_ms: i64,
+    ) {
+        self.dispatch_hook(
+            xai_grok_hooks::event::HookEventName::SwarmBoardPost,
+            xai_grok_hooks::event::HookPayload::SwarmBoardPost {
+                run_id,
+                sequence,
+                author_agent_id,
+                addressee_agent_id,
+                body,
+                created_at_ms,
+            },
+            None,
+        )
+        .await;
+    }
+
     pub(super) async fn dispatch_post_tool_use_hook(
         &self,
         prepared: &PreparedToolCall,

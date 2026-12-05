@@ -11,7 +11,8 @@ use super::command::MAX_OUTPUT_BYTES;
 use super::{
     GateKind, GateOutcome, HookHealth, HookRunOutput, HookRunnerResult, PostToolUseHookJson,
     PromptHookJson, RunContext, StopHookJson, extract_system_message,
-    post_tool_use_json_to_outcome, prompt_json_to_block, stop_json_to_outcome,
+    post_tool_use_json_to_outcome, prompt_json_to_block, request_build_json_to_result,
+    stop_json_to_outcome,
 };
 
 const RESPONSE_PREVIEW_MAX: usize = 200;
@@ -284,6 +285,17 @@ pub async fn run_http_hook(
         GateKind::Stop => parse_http_stop_result(&response_text, status, &spec.name),
         GateKind::PostTool => parse_http_post_tool_use_result(&response_text, status, &spec.name),
         GateKind::Prompt => parse_http_prompt_result(&response_text, status, &spec.name),
+        GateKind::RequestBuild => {
+            let parsed = request_build_json_to_result(
+                &response_text,
+                HookHealth::from_success(status.is_success()),
+            );
+            if !status.is_success() && matches!(parsed, HookRunnerResult::Success) {
+                HookRunnerResult::Failed(format!("HTTP status {status}"))
+            } else {
+                parsed
+            }
+        }
         GateKind::Observe if status.is_success() => HookRunnerResult::Success,
         GateKind::Observe => HookRunnerResult::Failed(format!("HTTP status {status}")),
     };

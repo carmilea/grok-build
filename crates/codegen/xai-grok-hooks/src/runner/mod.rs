@@ -52,6 +52,9 @@ pub enum HookRunnerResult {
         outcome: PostToolUseHookOutcome,
         failure: Option<String>,
     },
+    RequestBuild {
+        context: serde_json::Value,
+    },
     Success,
     Failed(String),
 }
@@ -539,6 +542,45 @@ pub(crate) fn post_tool_use_json_to_outcome(
             output_replacement,
         },
         failure,
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RequestBuildHookJson {
+    pub context: Option<serde_json::Value>,
+    #[serde(default)]
+    pub hook_specific_output: Option<RequestBuildHookSpecificOutputJson>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RequestBuildHookSpecificOutputJson {
+    pub context: Option<serde_json::Value>,
+}
+
+pub(crate) fn request_build_json_to_result(stdout: &str, health: HookHealth) -> HookRunnerResult {
+    let trimmed = stdout.trim();
+    if trimmed.is_empty() {
+        return HookRunnerResult::Success;
+    }
+    let json = match serde_json::from_str::<RequestBuildHookJson>(trimmed) {
+        Ok(json) => json,
+        Err(error) => {
+            return HookRunnerResult::Failed(format!(
+                "invalid request_build response JSON: {error}"
+            ));
+        }
+    };
+    let context = json
+        .context
+        .or_else(|| json.hook_specific_output.and_then(|output| output.context));
+    match (context, health) {
+        (Some(context), HookHealth::Healthy) => HookRunnerResult::RequestBuild { context },
+        (Some(_), HookHealth::Broken) => {
+            HookRunnerResult::Failed("a failed request_build hook cannot transform context".into())
+        }
+        (None, _) => HookRunnerResult::Success,
     }
 }
 

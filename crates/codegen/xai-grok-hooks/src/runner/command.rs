@@ -27,7 +27,8 @@ use crate::result::StopHookOutcome;
 use super::{
     GateHookJson, GateKind, GateOutcome, HookHealth, HookRunnerResult, PostToolUseHookJson,
     PostToolUseParse, PromptHookJson, RunContext, StopHookJson, extract_system_message,
-    gate_outcome, post_tool_use_json_to_outcome, prompt_json_to_block, stop_json_to_outcome,
+    gate_outcome, post_tool_use_json_to_outcome, prompt_json_to_block,
+    request_build_json_to_result, stop_json_to_outcome,
 };
 
 const CAPTURE_HEADROOM_OVER_REPLACEMENT: usize = 16;
@@ -346,6 +347,17 @@ pub async fn run_command_hook(
                 }
                 GateKind::Prompt => {
                     parse_prompt_result(&stdout, &stderr, exit_code, &spec.name, elapsed)
+                }
+                GateKind::RequestBuild => {
+                    let parsed = request_build_json_to_result(
+                        &stdout,
+                        HookHealth::from_success(exit_code == 0),
+                    );
+                    if exit_code != 0 && matches!(parsed, HookRunnerResult::Success) {
+                        (failed_with_exit_code(exit_code, &stderr), elapsed)
+                    } else {
+                        (parsed, elapsed)
+                    }
                 }
             };
             (result, elapsed, system_message)

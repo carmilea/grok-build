@@ -1207,6 +1207,12 @@ impl acp::Agent for MvpAgent {
             .and_then(|m| m.get("sendNow"))
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
+        let force_follow_up = arguments
+            .meta
+            .as_ref()
+            .and_then(|m| m.get("midTurnInput"))
+            .and_then(|v| v.as_str())
+            == Some("follow_up");
         let mut before_upload_handles: Vec<tokio::task::JoinHandle<()>> = Vec::new();
         if let Some(ctx) = trace_context.clone() {
             let (tx, parsed_prompt_rx) = oneshot::channel::<ParsedPromptInfo>();
@@ -1402,6 +1408,7 @@ impl acp::Agent for MvpAgent {
                     traceparent,
                     json_schema,
                     send_now: true,
+                    force_follow_up,
                     admission: None,
                     tool_overrides_update,
                     respond_to: tx,
@@ -1425,6 +1432,7 @@ impl acp::Agent for MvpAgent {
                     verbatim,
                     traceparent,
                     json_schema,
+                    force_follow_up,
                     tool_overrides_update,
                     respond_to: tx,
                     parsed_prompt_tx,

@@ -16,6 +16,7 @@ fn human_unsupported_operation_rejects_without_command() {
         verbatim: false,
         traceparent: None,
         json_schema: None,
+        force_follow_up: false,
         tool_overrides_update: None,
         respond_to,
         parsed_prompt_tx: None,

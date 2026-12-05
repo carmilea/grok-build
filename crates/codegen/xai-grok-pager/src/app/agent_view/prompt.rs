@@ -568,9 +568,8 @@ impl AgentView {
                     if let Some(outcome) = self.interject_editing_queued_intercept() {
                         return outcome;
                     }
-                    // Mid-turn send-now (cancel-and-send):
-                    // Non-empty composer: cancel the running turn and send that text as the next prompt
-                    // Empty composer with a visible follow-up in the queue: same as bare Enter, send the top row now
+                    // Non-empty composer sends the inverse of the configured mid-turn behavior.
+                    // Empty composer with a visible follow-up retains the explicit send-now path.
                     let text = self.prompt.text().trim().to_string();
                     let can_send_now = self.can_send_now();
                     if !text.is_empty() {
@@ -581,12 +580,15 @@ impl AgentView {
                                 self.deferred_send = Some(AgentDeferredSend::Interject);
                                 return InputOutcome::Changed;
                             }
+                            if crate::appearance::cache::load_follow_up_behavior().is_steer() {
+                                return InputOutcome::Action(Action::SendPromptFollowUp(text));
+                            }
                             // Drain images BEFORE set_text("") wipes the chip elements.
                             let image_notice = self.unbound_image_placeholder_notice();
                             let images = self.prompt.drain_images();
                             self.prompt.set_text("");
                             self.note_draft_consumed();
-                            return InputOutcome::Action(Action::SendPromptNow {
+                            return InputOutcome::Action(Action::Steer {
                                 text,
                                 images,
                                 image_notice,
@@ -1938,11 +1940,30 @@ mod apple_terminal_ctrl_o_upgrade_cta_tests {
         assert!(
             matches!(
                 outcome,
-                InputOutcome::Action(Action::SendPromptNow { ref text, .. })
+                InputOutcome::Action(Action::Steer { ref text, .. })
                     if text == "steer mid-turn"
             ),
             "running + payload: interject must win over CTA, got {outcome:?}"
         );
+    }
+
+    #[test]
+    fn inverse_key_queues_follow_up_when_steer_is_default() {
+        let mut agent = super::test_fixtures::make_agent();
+        agent.session.state = AgentState::TurnRunning;
+        agent.prompt.set_text("hold for turn end");
+        crate::appearance::cache::set_follow_up_behavior(
+            crate::appearance::FollowUpBehavior::Steer,
+        );
+        let outcome =
+            agent.handle_prompt_key_for_test(&KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
+        crate::appearance::cache::set_follow_up_behavior(
+            crate::appearance::FollowUpBehavior::Queue,
+        );
+        assert!(matches!(
+            outcome,
+            InputOutcome::Action(Action::SendPromptFollowUp(text)) if text == "hold for turn end"
+        ));
     }
 
     #[test]

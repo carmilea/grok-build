@@ -333,11 +333,14 @@ impl AgentView {
                 if !ActionRegistry::interjection_possible(self.can_send_now(), !text.is_empty()) {
                     return None;
                 }
+                if crate::appearance::cache::load_follow_up_behavior().is_steer() {
+                    return Some(Action::SendPromptFollowUp(text));
+                }
                 let image_notice = self.unbound_image_placeholder_notice();
                 let images = self.prompt.drain_images();
                 self.prompt.set_text("");
                 self.note_draft_consumed();
-                Some(Action::SendPromptNow {
+                Some(Action::Steer {
                     text,
                     images,
                     image_notice,

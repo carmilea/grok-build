@@ -449,6 +449,9 @@ pub struct ResolvedProfile {
     pub behavior_override: Option<BehaviorConfig>,
     pub tools: ToolPolicy,
     pub permission_mode: Option<String>,
+    /// Profile-layer spelling: `follow_up` maps to legacy Queue, `steer` to Steer.
+    /// `None` lets the legacy `[ui].follow_up_behavior` alias supply the value.
+    pub mid_turn_input: Option<String>,
     pub compaction: Option<String>,
     pub memory: bool,
     pub memory_override: Option<bool>,
@@ -473,6 +476,8 @@ pub enum ProfileError {
     InvalidSessionTree { value: String },
     #[error("invalid execution profile `{name}`: {reason}")]
     InvalidExecutionProfile { name: String, reason: String },
+    #[error("mid_turn_input must be `follow_up` or `steer`, got `{0}`")]
+    InvalidMidTurnInput(String),
 }
 
 fn inheritance_chain<T>(
@@ -656,6 +661,30 @@ impl ResolvedProfile {
                 }
             }
         }
+        let mid_turn_input = if let Some(value) = resolved_mode
+            .behavior
+            .get("mid_turn_input")
+            .and_then(toml::Value::as_str)
+        {
+            Some(value.to_owned())
+        } else {
+            behavior.as_deref().and_then(|id| {
+                xai_grok_sampling_types::behavior_inheritance_chain(behaviors, id)
+                    .ok()
+                    .and_then(|chain| {
+                        chain.iter().rev().find_map(|name| {
+                            behaviors
+                                .get(name)
+                                .and_then(|behavior| behavior.mid_turn_input.clone())
+                        })
+                    })
+            })
+        };
+        if let Some(value) = mid_turn_input.as_deref()
+            && !matches!(value, "follow_up" | "steer")
+        {
+            return Err(ProfileError::InvalidMidTurnInput(value.to_owned()));
+        }
         let behavior_override = if resolved_mode.behavior.is_empty() {
             None
         } else {
@@ -676,6 +705,7 @@ impl ResolvedProfile {
         Ok(Self {
             mode: mode_name.to_owned(),
             execution_profile_name: profile_name.to_owned(),
+            mid_turn_input,
             compaction: overrides
                 .compaction
                 .clone()

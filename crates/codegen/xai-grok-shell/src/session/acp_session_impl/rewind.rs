@@ -455,6 +455,16 @@ impl SessionActor {
             self.merge_rewind_tracker_from(target_index).await;
         }
 
+        self.dispatch_hook(
+            xai_grok_hooks::event::HookEventName::Rewind,
+            xai_grok_hooks::event::HookPayload::Rewind {
+                target_prompt_index: target_index as u64,
+                mode: format!("{mode:?}"),
+            },
+            None,
+        )
+        .await;
+
         Ok(RewindResponse {
             success: true,
             target_prompt_index: target_index,

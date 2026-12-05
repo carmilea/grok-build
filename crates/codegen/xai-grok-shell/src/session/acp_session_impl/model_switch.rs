@@ -6,6 +6,11 @@ impl SessionActor {
         self: &std::sync::Arc<Self>,
         switch: crate::session::SessionModelSwitch,
     ) -> Result<acp::ModelId, acp::Error> {
+        let previous_model_id = self
+            .chat_state_handle
+            .get_sampling_config()
+            .await
+            .map(|config| config.model);
         let crate::session::SessionModelSwitch {
             mut sampling_config,
             use_concise,
@@ -218,6 +223,8 @@ impl SessionActor {
                 tracing::error!(error = %e, "Family-switch compaction failed; switching anyway");
             }
         }
+        self.dispatch_model_change(previous_model_id, sampling_config.model.clone())
+            .await;
         Ok(model_id)
     }
     /// `running_task` is re-checked with no await before the `borrow_mut`: a running turn pins `Ref<Agent>`.
@@ -281,6 +288,11 @@ impl SessionActor {
             cfg.model = routed;
         }
         cfg.reasoning_effort = Some(effort);
+        let previous_model_id = self
+            .chat_state_handle
+            .get_sampling_config()
+            .await
+            .map(|current| current.model);
         let model_id = acp::ModelId::new(cfg.model.clone());
         self.chat_state_handle.update_sampling_config(cfg);
         let agent_name = self.agent.borrow().definition().name.clone();
@@ -294,6 +306,8 @@ impl SessionActor {
                 context_window: None,
             });
         self.emit_status_snapshot_detached();
+        self.dispatch_model_change(previous_model_id, model_id.0.to_string())
+            .await;
         Ok(model_id)
     }
     /// Handle [`SessionCommand::RebuildAgentForDefinition`].
@@ -317,6 +331,7 @@ impl SessionActor {
             }
         }
         let new_agent_name = definition.name.clone();
+        let previous_behavior = Some(self.agent.borrow().definition().name.clone());
         let previous_mcp_servers = self.agent.borrow().definition().mcp_servers.clone();
         tracing::info!(
             session_id = %self.session_info.id.0,
@@ -478,6 +493,8 @@ impl SessionActor {
             new_agent_type = %new_agent_name,
             "handle_rebuild_agent_for_definition: harness rebuild complete"
         );
+        self.dispatch_behavior_change(previous_behavior, new_agent_name)
+            .await;
         Ok(())
     }
     /// Apply a client-supplied `systemPromptOverride` on attach without wiping user/assistant history: swap only the leading `System` message.

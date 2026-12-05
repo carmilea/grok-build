@@ -150,7 +150,13 @@ The turn ends after 8 consecutive continuations. The input carries `stopHookActi
 
 **Exit codes:** `0` = allow / no decision, `2` = deny (`PreToolUse`), block-stop with stderr as the feedback (`Stop`/`SubagentStop`), or stderr fed to the model as feedback (`PostToolUse`), other = fail-open. Valid decision JSON on stdout wins over the exit code, except that a `PostToolUse` hook that exits non-zero keeps only its block reason — its context and its replacement are dropped.
 
-**For passive hooks (`SessionStart`, `Notification`, …):** stdout is informational only. Exit `0` for success.
+**For request-context transforms (`RequestBuild`):**
+```json
+{"context":[{"type":"user","content":"..."}]}
+```
+Only the detached request context changes; stored history never does. Each hook receives the previous healthy transform. Invalid output, crashes, and timeouts fail open with a notice and the request continues.
+
+**For passive hooks (`SessionStart`, `Notification`, `ResponseAccepted`, …):** stdout is informational only. Exit `0` for success.
 
 ## Uninstall
 

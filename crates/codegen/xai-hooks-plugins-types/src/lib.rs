@@ -90,6 +90,15 @@ pub enum HookEvent {
     // User / notification
     UserPromptSubmit,
     Notification,
+    // Agent loop and profile/session events
+    RequestBuild,
+    ResponseAccepted,
+    ModelChange,
+    BehaviorChange,
+    ModeSwitch,
+    SessionBranch,
+    Rewind,
+    SwarmBoardPost,
     // Subagent
     SubagentStart,
     SubagentStop,
@@ -125,6 +134,14 @@ impl HookEvent {
             | Self::PermissionDenied
             | Self::UserPromptSubmit
             | Self::Notification
+            | Self::RequestBuild
+            | Self::ResponseAccepted
+            | Self::ModelChange
+            | Self::BehaviorChange
+            | Self::ModeSwitch
+            | Self::SessionBranch
+            | Self::Rewind
+            | Self::SwarmBoardPost
             | Self::SubagentStart
             | Self::SubagentStop
             | Self::PreCompact
@@ -148,6 +165,14 @@ impl std::fmt::Display for HookEvent {
             Self::Notification => write!(f, "Notification"),
             Self::UserPromptSubmit => write!(f, "Prompt Submit"),
             Self::PermissionDenied => write!(f, "Permission Denied"),
+            Self::RequestBuild => write!(f, "Request Build"),
+            Self::ResponseAccepted => write!(f, "Response Accepted"),
+            Self::ModelChange => write!(f, "Model Change"),
+            Self::BehaviorChange => write!(f, "Behavior Change"),
+            Self::ModeSwitch => write!(f, "Mode Switch"),
+            Self::SessionBranch => write!(f, "Session Branch"),
+            Self::Rewind => write!(f, "Rewind"),
+            Self::SwarmBoardPost => write!(f, "Swarm Board Post"),
             Self::SubagentStart => write!(f, "Subagent Start"),
             Self::SubagentStop => write!(f, "Subagent Stop"),
             Self::PreCompact => write!(f, "Pre-Compact"),

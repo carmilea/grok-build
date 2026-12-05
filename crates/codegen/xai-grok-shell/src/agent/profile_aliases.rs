@@ -77,6 +77,11 @@ pub const CONFIG_ALIASES: &[ConfigAlias] = &[
         environment: None,
     },
     ConfigAlias {
+        legacy: "ui.follow_up_behavior",
+        canonical: "behaviors.<id>.mid_turn_input",
+        environment: None,
+    },
+    ConfigAlias {
         legacy: "goal.planner_model",
         canonical: "roles.planner",
         environment: None,

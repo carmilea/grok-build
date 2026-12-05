@@ -42,6 +42,30 @@ pub fn set_follow_up_steer_cache(steer: bool) {
     FOLLOW_UP_STEER_MTIME_NS.store(follow_up_config_mtime_ns(), Ordering::Relaxed);
 }
 
+/// Resolve the profile-layer `mid_turn_input` (`follow_up` | `steer`) to the legacy Queue/Steer value.
+/// The legacy UI key remains the fallback, preserving Queue when neither setting is present.
+pub fn follow_up_behavior_from_config(config: &crate::agent::config::Config) -> &'static str {
+    match config.resolve_profile() {
+        Ok(profile) => match profile.mid_turn_input.as_deref() {
+            Some("steer") => "steer",
+            Some("follow_up") => "queue",
+            _ => config.ui.follow_up_behavior(),
+        },
+        Err(_) => config.ui.follow_up_behavior(),
+    }
+}
+
+/// Disk-read entry point shared by the pager and shell, including profile-layer behavior resolution.
+pub fn resolved_follow_up_behavior() -> String {
+    match crate::config::load_effective_config() {
+        Ok(root) => crate::agent::config::Config::new_from_toml_cfg(&root)
+            .ok()
+            .map(|config| follow_up_behavior_from_config(&config).to_string())
+            .unwrap_or_else(|| "queue".to_string()),
+        Err(_) => "queue".to_string(),
+    }
+}
+
 /// Whether Steer is enabled in this process. Hits disk only when the cache is cold or the `config.toml` mtime has changed since the last resolve.
 /// That lets the pager toggle Follow-up behavior live without restarting the shell agent. A failed effective-config load does not pin Queue: the previous cache is kept, or a cold failure returns false for this call only.
 /// The cold failure writes neither QUEUE nor the mtime.
@@ -62,9 +86,13 @@ pub async fn follow_up_steer_enabled() -> bool {
             return false;
         }
     };
-    let enabled = super::load::load_config_from_toml(&root)
-        .ui
-        .follow_up_steer_enabled();
+    let enabled = crate::agent::config::Config::new_from_toml_cfg(&root)
+        .map(|config| follow_up_behavior_from_config(&config) == "steer")
+        .unwrap_or_else(|_| {
+            super::load::load_config_from_toml(&root)
+                .ui
+                .follow_up_steer_enabled()
+        });
     FOLLOW_UP_STEER_CACHE.store(
         if enabled {
             FOLLOW_UP_CACHE_STEER
