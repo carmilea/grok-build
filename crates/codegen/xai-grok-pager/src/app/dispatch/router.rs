@@ -85,11 +85,11 @@ use super::settings::setters::{
     set_default_model, set_default_selected_permission, set_display_refresh_auto_cadence,
     set_follow_up_behavior, set_fork_secondary_model, set_group_tool_verbs, set_hunk_tracker_mode,
     set_invert_scroll, set_keep_text_selection, set_max_thoughts_width, set_model_role,
-    set_multiline_mode, set_page_flip_on_send, set_prompt_suggestions, set_remember_tool_approvals,
-    set_render_mermaid, set_respect_manual_folds, set_screen_mode, set_scroll_lines,
-    set_scroll_mode, set_scroll_speed, set_show_thinking_blocks, set_show_tips, set_simple_mode,
-    set_subagent_model_inheritance, set_theme, set_timeline, set_timestamps, set_vim_mode,
-    set_voice_capture_mode, set_voice_keybind_enabled, set_voice_stt_language,
+    set_multiline_mode, set_page_flip_on_send, set_profile_setting, set_prompt_suggestions,
+    set_remember_tool_approvals, set_render_mermaid, set_respect_manual_folds, set_screen_mode,
+    set_scroll_lines, set_scroll_mode, set_scroll_speed, set_show_thinking_blocks, set_show_tips,
+    set_simple_mode, set_subagent_model_inheritance, set_theme, set_timeline, set_timestamps,
+    set_vim_mode, set_voice_capture_mode, set_voice_keybind_enabled, set_voice_stt_language,
 };
 use super::settings::ui::{
     dispatch_confirm_reset_setting, dispatch_open_command_palette, dispatch_open_howto_guides,
@@ -1201,6 +1201,56 @@ fn dispatch_inner(action: Action, app: &mut AppView) -> Vec<Effect> {
         Action::SetAutoLightTheme(v) => set_auto_light_theme(app, v),
         Action::SetDefaultModel(v) => set_default_model(app, v),
         Action::ClearDefaultModel => clear_default_model(app),
+        Action::SetDefaultProfile(value) => set_profile_setting(
+            app,
+            "default_profile",
+            crate::settings::SettingValue::String(value),
+        ),
+        Action::SetDefaultMode(value) => set_profile_setting(
+            app,
+            "default_mode",
+            crate::settings::SettingValue::String(value),
+        ),
+        Action::SetCompactionStrategy(value) => {
+            let Some(strategy) = xai_grok_compaction::CompactionStrategy::parse(&value) else {
+                return vec![];
+            };
+            set_profile_setting(
+                app,
+                "compaction_strategy",
+                crate::settings::SettingValue::Enum(strategy.as_str()),
+            )
+        }
+        Action::SetOrchestration(value) => {
+            let Some(mode) = (match value.as_str() {
+                "explicit" => Some("explicit"),
+                "ask" => Some("ask"),
+                "auto" => Some("auto"),
+                _ => None,
+            }) else {
+                return vec![];
+            };
+            set_profile_setting(
+                app,
+                "orchestration",
+                crate::settings::SettingValue::Enum(mode),
+            )
+        }
+        Action::SetOutsideVoice(value) => {
+            let Some(mode) = (match value.as_str() {
+                "off" => Some("off"),
+                "on" => Some("on"),
+                "auto" => Some("auto"),
+                _ => None,
+            }) else {
+                return vec![];
+            };
+            set_profile_setting(
+                app,
+                "outside_voice",
+                crate::settings::SettingValue::Enum(mode),
+            )
+        }
         Action::SetModelRole { role, model } => set_model_role(app, role, model),
         Action::SetForkSecondaryModel(v) => set_fork_secondary_model(app, v),
         Action::ClearForkSecondaryModel => clear_fork_secondary_model(app),

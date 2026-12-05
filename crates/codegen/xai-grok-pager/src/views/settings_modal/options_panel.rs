@@ -1,6 +1,6 @@
 //! Stage 3b options-panel state and input. Writes use the existing typed actions.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::layout::Rect;
@@ -53,6 +53,31 @@ pub struct OptionsLiveStrip {
     pub provider_keys: Vec<ProviderKeyDisplay>,
     pub selected_provider_key: usize,
     pub cost_usd_ticks: Option<i64>,
+    pub role_tokens: std::collections::BTreeMap<String, u64>,
+    pub role_models: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ComparisonTarget {
+    Default,
+    Profile(String),
+    Mode(String),
+}
+
+impl ComparisonTarget {
+    pub fn label(&self) -> String {
+        match self {
+            Self::Default => "default".to_string(),
+            Self::Profile(name) => format!("profile:{name}"),
+            Self::Mode(name) => format!("mode:{name}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct OptionComparison {
+    pub target: ComparisonTarget,
+    pub values: HashMap<crate::settings::SettingKey, SettingValue>,
 }
 
 #[derive(Debug)]
@@ -65,6 +90,9 @@ pub(super) struct OptionsPanelState {
     pub toml_preview: bool,
     pub live: OptionsLiveStrip,
     pub sources: OptionSources,
+    pub comparisons: Vec<OptionComparison>,
+    pub comparison_index: usize,
+    pub live_refresh_at: Option<std::time::Instant>,
     pub category_rects: Vec<(Rect, SettingCategory)>,
     pub action_rects: Vec<(Rect, PanelAction)>,
     pub menu_item_rects: Vec<(Rect, PanelAction)>,
@@ -87,6 +115,12 @@ impl Default for OptionsPanelState {
             toml_preview: false,
             live: OptionsLiveStrip::default(),
             sources: OptionSources::default(),
+            comparisons: vec![OptionComparison {
+                target: ComparisonTarget::Default,
+                values: HashMap::new(),
+            }],
+            comparison_index: 0,
+            live_refresh_at: None,
             category_rects: Vec::new(),
             action_rects: Vec::new(),
             menu_item_rects: Vec::new(),
@@ -131,6 +165,8 @@ pub(super) fn config_path(meta: &crate::settings::SettingMeta) -> Option<Vec<&'s
         return None;
     }
     let path = match meta.key {
+        "default_profile" | "default_mode" | "orchestration" | "outside_voice" => vec![meta.key],
+        "compaction_strategy" => vec!["compaction", "strategy"],
         "show_tips" | "auto_update" => vec!["cli", meta.key],
         "subagent_model_inheritance" => vec!["features", meta.key],
         "display_refresh_auto_cadence" => vec!["ui", "display_refresh", "auto_cadence_enabled"],
@@ -209,7 +245,11 @@ pub(super) fn toml_preview(state: &SettingsModalState, key: crate::settings::Set
     let Some((&leaf, table)) = path.split_last() else {
         return String::new();
     };
-    format!("[{}]\n{leaf} = {value}", table.join("."))
+    if table.is_empty() {
+        format!("{leaf} = {value}")
+    } else {
+        format!("[{}]\n{leaf} = {value}", table.join("."))
+    }
 }
 
 fn enter_focused(state: &mut SettingsModalState) -> SettingsKeyOutcome {
@@ -225,7 +265,27 @@ fn enter_focused(state: &mut SettingsModalState) -> SettingsKeyOutcome {
     SettingsKeyOutcome::Unchanged
 }
 
-fn copy_default(state: &mut SettingsModalState) -> SettingsKeyOutcome {
+pub(super) fn comparison_value(
+    state: &SettingsModalState,
+    key: crate::settings::SettingKey,
+) -> Option<SettingValue> {
+    if !state.options.compare {
+        return None;
+    }
+    let comparison = state
+        .options
+        .comparisons
+        .get(state.options.comparison_index)?;
+    let meta = state.registry.find(key)?;
+    match comparison.target {
+        ComparisonTarget::Default => Some(default_value_for(meta)),
+        ComparisonTarget::Profile(_) | ComparisonTarget::Mode(_) => {
+            comparison.values.get(key).cloned()
+        }
+    }
+}
+
+fn copy_comparison(state: &mut SettingsModalState) -> SettingsKeyOutcome {
     let Some((key, meta)) = state.focused_setting() else {
         return SettingsKeyOutcome::Unchanged;
     };
@@ -234,8 +294,25 @@ fn copy_default(state: &mut SettingsModalState) -> SettingsKeyOutcome {
     {
         return SettingsKeyOutcome::Unchanged;
     }
-    action_for_setting_value(key, default_value_for(meta), &state.pager_snapshot)
+    let was_comparing = state.options.compare;
+    state.options.compare = true;
+    let value = comparison_value(state, key);
+    state.options.compare = was_comparing;
+    value
+        .and_then(|value| action_for_setting_value(key, value, &state.pager_snapshot))
         .map_or(SettingsKeyOutcome::Unchanged, SettingsKeyOutcome::Action)
+}
+
+fn advance_comparison(state: &mut SettingsModalState) {
+    if !state.options.compare {
+        state.options.compare = true;
+        state.options.comparison_index = 0;
+    } else if state.options.comparison_index + 1 < state.options.comparisons.len() {
+        state.options.comparison_index += 1;
+    } else {
+        state.options.compare = false;
+        state.options.comparison_index = 0;
+    }
 }
 
 fn perform_action(state: &mut SettingsModalState, action: PanelAction) -> SettingsKeyOutcome {
@@ -250,9 +327,9 @@ fn perform_action(state: &mut SettingsModalState, action: PanelAction) -> Settin
             SettingsKeyOutcome::Changed
         }
         PanelAction::Edit => enter_focused(state),
-        PanelAction::CopyDefault => copy_default(state),
+        PanelAction::CopyDefault => copy_comparison(state),
         PanelAction::Compare => {
-            state.options.compare = !state.options.compare;
+            advance_comparison(state);
             SettingsKeyOutcome::Changed
         }
         PanelAction::Menu => {

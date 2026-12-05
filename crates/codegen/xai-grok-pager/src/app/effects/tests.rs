@@ -964,6 +964,23 @@ async fn persist_setting_unknown_key_returns_err() {
         Ok(()) => panic!("expected Err for unknown key"),
     }
 }
+#[tokio::test]
+async fn profile_layer_persist_setting_rejects_wrong_value_kinds() {
+    use crate::settings::SettingValue;
+    for key in ["default_profile", "default_mode"] {
+        let error = persist_setting(key, SettingValue::Bool(true))
+            .await
+            .expect_err("profile/mode names require String payloads");
+        assert!(error.contains(&format!("persist_setting({key}) expected String")), "{error}");
+    }
+    for key in ["compaction_strategy", "orchestration"] {
+        let error = persist_setting(key, SettingValue::String("summary".into()))
+            .await
+            .expect_err("enum settings reject String payloads");
+        assert!(error.contains(&format!("persist_setting({key}) expected Enum")), "{error}");
+    }
+}
+
 /// Type-mismatch returns Err, not panic: the parser runs inside spawned tasks.
 #[tokio::test]
 async fn persist_setting_type_mismatch_errors_compact_mode() {

@@ -14305,6 +14305,7 @@ dependencies = [
  "xai-grok-agent",
  "xai-grok-announcements",
  "xai-grok-cloud-config",
+ "xai-grok-compaction",
  "xai-grok-config",
  "xai-grok-dashboard-store",
  "xai-grok-external-agent-migration",

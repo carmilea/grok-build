@@ -411,16 +411,17 @@ impl Store {
         self.write(|tx| {
             tx.execute(
                 "INSERT INTO usage_attempts (attempt_id, session_id, run_id, agent_id,
-                         provider, model, accepted, input_tokens, output_tokens,
+                         role, provider, model, accepted, input_tokens, output_tokens,
                          cache_read_tokens, cache_write_tokens, reasoning_tokens,
                          cost_usd_ticks, created_at_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
                  ON CONFLICT(attempt_id) DO NOTHING",
                 params![
                     usage.attempt_id,
                     usage.session_id,
                     usage.run_id,
                     usage.agent_id,
+                    usage.role,
                     usage.provider,
                     usage.model,
                     usage.accepted,
@@ -478,7 +479,7 @@ impl Store {
             ));
         }
         let mut statement = self.conn.prepare(
-            "SELECT attempt_id, session_id, run_id, agent_id, provider, model, accepted,
+            "SELECT attempt_id, session_id, run_id, agent_id, role, provider, model, accepted,
                     input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
                     reasoning_tokens, cost_usd_ticks, created_at_ms
              FROM usage_attempts WHERE (?1 IS NULL OR created_at_ms >= ?1)
@@ -490,16 +491,17 @@ impl Store {
                 session_id: row.get(1)?,
                 run_id: row.get(2)?,
                 agent_id: row.get(3)?,
-                provider: row.get(4)?,
-                model: row.get(5)?,
-                accepted: row.get::<_, i64>(6)? != 0,
-                input_tokens: nonnegative(row.get::<_, i64>(7)?),
-                output_tokens: nonnegative(row.get::<_, i64>(8)?),
-                cache_read_tokens: nonnegative(row.get::<_, i64>(9)?),
-                cache_write_tokens: nonnegative(row.get::<_, i64>(10)?),
-                reasoning_tokens: nonnegative(row.get::<_, i64>(11)?),
-                cost_usd_ticks: row.get(12)?,
-                created_at_ms: row.get(13)?,
+                role: row.get(4)?,
+                provider: row.get(5)?,
+                model: row.get(6)?,
+                accepted: row.get::<_, i64>(7)? != 0,
+                input_tokens: nonnegative(row.get::<_, i64>(8)?),
+                output_tokens: nonnegative(row.get::<_, i64>(9)?),
+                cache_read_tokens: nonnegative(row.get::<_, i64>(10)?),
+                cache_write_tokens: nonnegative(row.get::<_, i64>(11)?),
+                reasoning_tokens: nonnegative(row.get::<_, i64>(12)?),
+                cost_usd_ticks: row.get(13)?,
+                created_at_ms: row.get(14)?,
             })
         })?;
         let mut attempts = collect_rows(rows)?;

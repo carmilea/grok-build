@@ -54,3 +54,5 @@ Automate, script, and integrate Grok Build with other systems.
 | 24 | [Monitoring Usage (External OpenTelemetry)](24-monitoring-usage.md) | Customer OTEL export |
 | 25 | [Status Line](25-status-line.md) | The bottom status row: built-in segments, command scripts, and the stdin JSON contract |
 | 26 | [Configuration Reference](26-config-reference.md) | Field list for `config.toml`, `managed_config.toml`, and `requirements.toml` |
+| 27 | [Grok Clone](27-grok-clone.md) | Import and migrate sessions from other agents |
+| 28 | [Grokzilla Profiles and Modes](28-grokzilla-profiles.md) | Typed profiles, provider behaviors, roles, modes, swarm, session trees, outside voice, and migration |

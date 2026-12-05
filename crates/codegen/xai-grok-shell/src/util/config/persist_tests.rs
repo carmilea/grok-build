@@ -1,7 +1,7 @@
 use super::super::load::load_config_from_toml;
 use super::super::mcp::McpConfig;
 use super::super::settings_writes::{
-    write_dashboard_preview, write_feature_override, write_model_role,
+    write_dashboard_preview, write_feature_override, write_model_role, write_profile_setting,
 };
 use super::*;
 use toml::Value as TomlValue;
@@ -38,6 +38,35 @@ fn model_role_write_preserves_detailed_effort_and_supports_inherit() {
     .unwrap();
     let raw: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(raw["roles"]["compaction"].as_str(), Some("inherit"));
+}
+
+#[test]
+fn profile_layer_typed_writes_preserve_unrelated_tables_and_clear_defaults() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("config.toml");
+    std::fs::write(&path, "[ui]\ncustom = true\n").unwrap();
+    for (key, value) in [
+        ("default_profile", "release"),
+        ("default_mode", "review"),
+        ("orchestration", "ask"),
+        ("compaction_strategy", "handoff"),
+    ] {
+        write_profile_setting(&path, key, value.to_string(), atomic_write_follow_bound).unwrap();
+    }
+    let raw: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(raw["default_profile"].as_str(), Some("release"));
+    assert_eq!(raw["default_mode"].as_str(), Some("review"));
+    assert_eq!(raw["orchestration"].as_str(), Some("ask"));
+    assert_eq!(raw["compaction"]["strategy"].as_str(), Some("handoff"));
+    assert_eq!(raw["ui"]["custom"].as_bool(), Some(true));
+
+    for key in ["default_profile", "default_mode"] {
+        write_profile_setting(&path, key, String::new(), atomic_write_follow_bound).unwrap();
+    }
+    let raw: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert!(raw.get("default_profile").is_none());
+    assert!(raw.get("default_mode").is_none());
+    assert_eq!(raw["compaction"]["strategy"].as_str(), Some("handoff"));
 }
 
 /// Non-empty garbage still refuses.

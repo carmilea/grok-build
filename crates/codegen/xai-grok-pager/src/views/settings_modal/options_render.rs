@@ -10,10 +10,11 @@ use xai_grok_pager_render::render::subcell::{GlyphSet, SubcellCanvas};
 use xai_grok_pager_render::theme::color_support::{self, ColorLevel};
 
 use super::options_panel::{
-    NARROW_WIDTH, OptionsLiveStrip, PanelAction, PanelPane, active_mode, source_tag, toml_preview,
+    NARROW_WIDTH, OptionsLiveStrip, PanelAction, PanelPane, active_mode, comparison_value,
+    source_tag, toml_preview,
 };
 use super::state::{RowEntry, SettingsModalState};
-use crate::settings::{SettingCategory, SettingKind, SettingValue, default_value_for};
+use crate::settings::{SettingCategory, SettingKind, SettingValue};
 use crate::theme::Theme;
 
 fn paint(color: Color) -> Color {
@@ -94,6 +95,10 @@ pub(super) fn render_options_panel(buf: &mut Buffer, area: Rect, state: &mut Set
     let theme = Theme::current();
     buf.set_style(area, Style::default().bg(paint(theme.bg_base)));
     let narrow = area.width < NARROW_WIDTH;
+    let live_height = (state.options.live.role_tokens.len().max(1) as u16)
+        .saturating_add(2)
+        .min(area.height.saturating_sub(8))
+        .max(3);
     let vertical = Layout::default()
         .direction(Direction::Vertical)
         .constraints(if narrow {
@@ -106,7 +111,7 @@ pub(super) fn render_options_panel(buf: &mut Buffer, area: Rect, state: &mut Set
             vec![
                 Constraint::Length(1),
                 Constraint::Min(5),
-                Constraint::Length(3),
+                Constraint::Length(live_height),
                 Constraint::Length(1),
             ]
         })
@@ -334,7 +339,7 @@ fn render_options(
         let current = state
             .value_for(key)
             .map(|value| super::render::value_display(meta, &value, state.row_lock(key)));
-        let default = default_value_for(meta);
+        let comparison_value = comparison_value(state, key);
         let current = current.unwrap_or_else(|| "open".to_string());
         let mut current = current;
         if state.row_lock(key).is_none() && !matches!(meta.kind, SettingKind::Bool { .. }) {
@@ -342,6 +347,10 @@ fn render_options(
             current.push_str(crate::glyphs::chevron());
         }
         let compare = state.options.compare && !matches!(meta.kind, SettingKind::Group { .. });
+        let comparison_text = comparison_value
+            .as_ref()
+            .map(|value| super::render::value_display(meta, value, None))
+            .unwrap_or_else(|| "n/a".to_string());
         let value_width =
             if state.row_lock(key) == Some(crate::settings::CodingDataSharingLock::TeamManaged) {
                 34
@@ -401,7 +410,7 @@ fn render_options(
         )];
         if compare {
             spans.push(Span::styled(
-                format!("  ↔ {}", super::render::value_display(meta, &default, None)),
+                format!("  ↔ {comparison_text}"),
                 Style::default().fg(paint(theme.gray)),
             ));
         }
@@ -522,21 +531,56 @@ fn render_live_strip(buf: &mut Buffer, area: Rect, state: &mut SettingsModalStat
         let inner = block.inner(roles);
         block.render(roles, buf);
         let live = &state.options.live;
-        let model = live.primary_model.as_deref().unwrap_or("primary");
-        let usage = if let Some(ticks) = live.cost_usd_ticks {
-            format!(
-                "{model} {}  other roles {}  ${:.4}",
-                live.primary_tokens,
-                live.other_role_tokens,
-                xai_grok_shell::extensions::notification::ticks_to_usd(ticks)
-            )
+        if live.role_tokens.is_empty() {
+            let model = live.primary_model.as_deref().unwrap_or("primary");
+            write_line(
+                buf,
+                inner,
+                Line::from(format!(
+                    "{model} {}  other roles {}",
+                    live.primary_tokens, live.other_role_tokens
+                )),
+            );
         } else {
-            format!(
-                "{model} {}  other roles {}",
-                live.primary_tokens, live.other_role_tokens
-            )
-        };
-        write_line(buf, inner, Line::from(usage));
+            let total = live.role_tokens.values().copied().sum::<u64>().max(1);
+            let label_width = (inner.width as usize * 3 / 5).min(48);
+            for (index, (role, tokens)) in live.role_tokens.iter().enumerate() {
+                if index >= inner.height as usize {
+                    break;
+                }
+                let row = Rect::new(inner.x, inner.y + index as u16, inner.width, 1);
+                let model = live.role_models.get(role).map(String::as_str).unwrap_or("");
+                write_line(
+                    buf,
+                    Rect::new(row.x, row.y, label_width as u16, 1),
+                    Line::from(format!("{role} {model} {tokens}")),
+                );
+                let percent = tokens.saturating_mul(100).saturating_div(total).min(100) as u8;
+                render_meter(
+                    buf,
+                    Rect::new(
+                        row.x.saturating_add(label_width as u16),
+                        row.y,
+                        row.width.saturating_sub(label_width as u16),
+                        1,
+                    ),
+                    percent,
+                    theme,
+                );
+            }
+        }
+        if let Some(ticks) = live.cost_usd_ticks
+            && inner.height > 0
+        {
+            write_line(
+                buf,
+                Rect::new(inner.x, inner.y + inner.height - 1, inner.width, 1),
+                Line::from(format!(
+                    "cost ${:.4}",
+                    xai_grok_shell::extensions::notification::ticks_to_usd(ticks)
+                )),
+            );
+        }
     }
     if let Some(&keys) = panels.get(3) {
         let block = panel_block("⁶ API keys", theme.accent_verify, false, theme);
@@ -625,11 +669,17 @@ fn render_key_bar(buf: &mut Buffer, area: Rect, state: &mut SettingsModalState, 
         x = x.saturating_add(width);
     }
     if state.options.compare && x < area.right() {
+        let target = state
+            .options
+            .comparisons
+            .get(state.options.comparison_index)
+            .map(|comparison| comparison.target.label())
+            .unwrap_or_else(|| "default".to_string());
         write_line(
             buf,
             Rect::new(x, area.y, area.right() - x, 1),
             Line::from(Span::styled(
-                " comparing: user ↔ default",
+                format!(" comparing: user ↔ {target} · F6 next"),
                 source_style("user", theme),
             )),
         );
@@ -645,7 +695,7 @@ fn render_menu(buf: &mut Buffer, header: Rect, state: &mut SettingsModalState, t
         ("h  Toggle inline help", PanelAction::Help),
         ("t  Preview TOML", PanelAction::Toml),
         ("e  Edit selected option", PanelAction::Edit),
-        ("c  Copy default to user", PanelAction::CopyDefault),
+        ("c  Copy comparison to user", PanelAction::CopyDefault),
         ("p  Toggle comparison", PanelAction::Compare),
         ("q  Quit options", PanelAction::Quit),
     ]

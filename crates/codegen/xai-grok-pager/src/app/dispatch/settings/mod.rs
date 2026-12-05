@@ -14,6 +14,12 @@ pub(in crate::app::dispatch) fn handle_setting_persisted(
     key: &str,
     value: SettingValue,
 ) {
+    if matches!(
+        key,
+        "default_profile" | "default_mode" | "compaction_strategy" | "orchestration"
+    ) {
+        ui::refresh_open_settings_modals(app);
+    }
     if key == "outside_voice" {
         if matches!(value, SettingValue::Enum("on" | "auto")) {
             app.show_toast(

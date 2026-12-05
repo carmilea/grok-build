@@ -405,6 +405,92 @@ pub async fn set_default_model(value: String) -> Result<()> {
     .await
 }
 
+pub(super) fn write_profile_setting(
+    path: &Path,
+    key: &'static str,
+    value: String,
+    write: impl FnOnce(&Path, &BoundDest, &str) -> std::io::Result<()>,
+) -> Result<()> {
+    rewrite_user_config_table(path, key, write, |root| {
+        if key == "compaction_strategy" {
+            let compaction = root
+                .entry("compaction".to_owned())
+                .or_insert_with(|| toml::Value::Table(toml::map::Map::new()))
+                .as_table_mut()
+                .context("[compaction] must be a table")?;
+            compaction.insert("strategy".to_owned(), toml::Value::String(value));
+        } else if value.is_empty() && matches!(key, "default_profile" | "default_mode") {
+            root.remove(key);
+        } else {
+            root.insert(key.to_owned(), toml::Value::String(value));
+        }
+        Ok(())
+    })
+}
+
+/// Persist the default execution profile. Empty restores the built-in `default` profile.
+pub async fn set_default_profile(value: String) -> Result<()> {
+    if value.chars().any(char::is_whitespace) {
+        anyhow::bail!("default profile cannot contain whitespace");
+    }
+    rewrite_user_config_locked("default profile", move |path| {
+        write_profile_setting(
+            path,
+            "default_profile",
+            value,
+            crate::util::config::persist::atomic_write_follow_bound,
+        )
+    })
+    .await
+}
+
+/// Persist the default agent mode. Empty restores the built-in `default` mode.
+pub async fn set_default_mode(value: String) -> Result<()> {
+    if value.chars().any(char::is_whitespace) {
+        anyhow::bail!("default mode cannot contain whitespace");
+    }
+    rewrite_user_config_locked("default mode", move |path| {
+        write_profile_setting(
+            path,
+            "default_mode",
+            value,
+            crate::util::config::persist::atomic_write_follow_bound,
+        )
+    })
+    .await
+}
+
+/// Persist `[compaction].strategy` after checking the closed strategy registry.
+pub async fn set_compaction_strategy(value: String) -> Result<()> {
+    let strategy = xai_grok_compaction::CompactionStrategy::parse(&value)
+        .ok_or_else(|| anyhow::anyhow!("unknown compaction strategy `{value}`"))?;
+    rewrite_user_config_locked("compaction strategy", move |path| {
+        write_profile_setting(
+            path,
+            "compaction_strategy",
+            strategy.as_str().to_owned(),
+            crate::util::config::persist::atomic_write_follow_bound,
+        )
+    })
+    .await
+}
+
+/// Persist the orchestration launch policy (`explicit`, `ask`, or `auto`).
+pub async fn set_orchestration(value: String) -> Result<()> {
+    if !matches!(value.as_str(), "explicit" | "ask" | "auto") {
+        anyhow::bail!("unknown orchestration mode `{value}`");
+    }
+    rewrite_user_config_locked("orchestration", move |path| {
+        write_profile_setting(
+            path,
+            "orchestration",
+            value,
+            crate::util::config::persist::atomic_write_follow_bound,
+        )
+    })
+    .await
+}
+
 /// Persist a canonical `[roles]` model assignment. `"inherit"` explicitly selects the primary model.
 pub async fn set_model_role(role: crate::agent::profile::ModelRole, value: String) -> Result<()> {
     if role == crate::agent::profile::ModelRole::Primary {

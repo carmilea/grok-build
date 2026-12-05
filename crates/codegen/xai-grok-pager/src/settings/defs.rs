@@ -475,6 +475,62 @@ const CONCRETE_THEME_CHOICES: &[EnumChoice] = &[
     },
 ];
 
+const COMPACTION_STRATEGY_CHOICES: &[EnumChoice] = &[
+    EnumChoice {
+        canonical: "summary",
+        display: "Summary",
+        description: "Replace older history with a generated summary.",
+    },
+    EnumChoice {
+        canonical: "transcript",
+        display: "Transcript",
+        description: "Keep a durable transcript and a compact in-context view.",
+    },
+    EnumChoice {
+        canonical: "segments",
+        display: "Segments",
+        description: "Compact independent conversation segments.",
+    },
+    EnumChoice {
+        canonical: "handoff",
+        display: "Handoff",
+        description: "Start the next window from a grounded handoff brief.",
+    },
+    EnumChoice {
+        canonical: "evict",
+        display: "Evict",
+        description: "Drop low-value history while preserving required anchors.",
+    },
+    EnumChoice {
+        canonical: "native",
+        display: "Native",
+        description: "Use provider-native compaction when supported.",
+    },
+    EnumChoice {
+        canonical: "hierarchical",
+        display: "Hierarchical",
+        description: "Summarize segments, then summarize their summaries.",
+    },
+];
+
+const ORCHESTRATION_CHOICES: &[EnumChoice] = &[
+    EnumChoice {
+        canonical: "explicit",
+        display: "Explicit",
+        description: "Only user-invoked workflows and swarms launch agents.",
+    },
+    EnumChoice {
+        canonical: "ask",
+        display: "Ask",
+        description: "Model-proposed orchestration requires approval.",
+    },
+    EnumChoice {
+        canonical: "auto",
+        display: "Auto",
+        description: "Allow model-proposed orchestration without approval.",
+    },
+];
+
 const OUTSIDE_VOICE_CHOICES: &[EnumChoice] = &[
     EnumChoice {
         canonical: "off",
@@ -903,6 +959,43 @@ pub fn default_settings() -> Vec<SettingMeta> {
             keywords: &["multiline", "newline", "input", "editor", "enter"],
             kind: SettingKind::Bool { default: false },
             restart_required: false,
+            hidden_in_minimal: false,
+        },
+        SettingMeta {
+            key: "default_profile",
+            category: SettingCategory::Models,
+            owner: SettingOwner::Shell,
+            label: "Default execution profile",
+            description: "Execution profile used by new sessions unless a mode or CLI override selects another.",
+            keywords: &[
+                "profile",
+                "execution",
+                "workflow",
+                "goal",
+                "swarm",
+                "default",
+            ],
+            kind: SettingKind::DynamicEnum {
+                default: "default",
+                source: DynamicEnumSource::ExecutionProfiles,
+                supports_preview: false,
+            },
+            restart_required: true,
+            hidden_in_minimal: false,
+        },
+        SettingMeta {
+            key: "default_mode",
+            category: SettingCategory::Agent,
+            owner: SettingOwner::Shell,
+            label: "Default agent mode",
+            description: "Named agent mode used by new sessions. The active session can still be switched with /mode.",
+            keywords: &["mode", "agent", "default", "tickets", "flow"],
+            kind: SettingKind::DynamicEnum {
+                default: "default",
+                source: DynamicEnumSource::AgentModes,
+                supports_preview: false,
+            },
+            restart_required: true,
             hidden_in_minimal: false,
         },
         // SHELL-owned. It reads from `pager.current_model_name` (not `cfg.models.default`) so the modal reflects `/model` switches.
@@ -1680,6 +1773,50 @@ pub fn default_settings() -> Vec<SettingMeta> {
                 supports_preview: false,
             },
             restart_required: false,
+            hidden_in_minimal: false,
+        },
+        SettingMeta {
+            key: "compaction_strategy",
+            category: SettingCategory::Session,
+            owner: SettingOwner::Shell,
+            label: "Compaction strategy",
+            description: "Default history-reduction strategy. Active modes and execution profiles may override it.",
+            keywords: &[
+                "compaction",
+                "compact",
+                "strategy",
+                "summary",
+                "handoff",
+                "context",
+            ],
+            kind: SettingKind::Enum {
+                default: "summary",
+                choices: COMPACTION_STRATEGY_CHOICES,
+                supports_preview: false,
+            },
+            restart_required: true,
+            hidden_in_minimal: false,
+        },
+        SettingMeta {
+            key: "orchestration",
+            category: SettingCategory::Session,
+            owner: SettingOwner::Shell,
+            label: "Orchestration",
+            description: "Control whether model-proposed workflows and swarms are disabled, approved first, or automatic.",
+            keywords: &[
+                "orchestration",
+                "workflow",
+                "swarm",
+                "agents",
+                "approval",
+                "auto",
+            ],
+            kind: SettingKind::Enum {
+                default: "explicit",
+                choices: ORCHESTRATION_CHOICES,
+                supports_preview: false,
+            },
+            restart_required: true,
             hidden_in_minimal: false,
         },
         role_setting!(

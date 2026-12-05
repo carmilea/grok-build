@@ -447,6 +447,9 @@ pub struct CompactionConfig {
     /// [`crate::util::config::resolve_compaction_effort`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// Default strategy from the closed compaction registry. Modes and execution profiles override it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strategy: Option<String>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -1681,6 +1684,9 @@ impl Config {
                     ..super::profile::BehaviorConfig::default()
                 });
             }
+        }
+        if resolved.compaction.is_none() {
+            resolved.compaction = self.compaction.strategy.clone();
         }
         if resolved.behavior.is_none() {
             resolved.session_tree = self.session_tree;

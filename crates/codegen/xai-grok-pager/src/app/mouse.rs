@@ -69,6 +69,16 @@ impl AgentView {
                     }
                     return InputOutcome::Changed;
                 }
+                if self.hit_model.contains(mouse.column, mouse.row) {
+                    return InputOutcome::Action(Action::OpenSettingsFocus {
+                        key: "roles.compaction",
+                    });
+                }
+                if self.hit_mode.contains(mouse.column, mouse.row) {
+                    return InputOutcome::Action(Action::OpenSettingsFocus {
+                        key: "default_mode",
+                    });
+                }
                 if self.hit_context.contains(mouse.column, mouse.row) {
                     let now = Instant::now();
                     let too_soon = self.last_context_click_at.is_some_and(|t| {
@@ -78,7 +88,9 @@ impl AgentView {
                         return InputOutcome::Unchanged;
                     }
                     self.last_context_click_at = Some(now);
-                    return InputOutcome::Action(Action::ShowContextInfo);
+                    return InputOutcome::Action(Action::OpenSettingsFocus {
+                        key: "compaction_strategy",
+                    });
                 }
                 if self.hit_plan_button.contains(mouse.column, mouse.row) {
                     if self.plan_approval_view.is_some() {
@@ -1009,6 +1021,8 @@ impl AgentView {
                 changed |= self
                     .set_hovered_follow_up_chip(self.follow_up_chip_at(mouse.column, mouse.row));
                 changed |= self.hit_context.update_hover(mouse.column, mouse.row);
+                changed |= self.hit_model.update_hover(mouse.column, mouse.row);
+                changed |= self.hit_mode.update_hover(mouse.column, mouse.row);
                 changed |= self.hit_credits.update_hover(mouse.column, mouse.row);
                 changed |= self.hit_todo_close.update_hover(mouse.column, mouse.row);
                 changed |= self.hit_queue_close.update_hover(mouse.column, mouse.row);
@@ -1784,5 +1798,34 @@ mod tests {
         let resume = agent.block_viewer_resume.expect("resume");
         assert_eq!(resume.entry_id, entry_id);
         assert_eq!(resume.selected_id, selected_id);
+    }
+
+    #[test]
+    fn global_status_chips_route_to_relevant_options_groups() {
+        use crate::app::agent_view::test_fixtures::make_agent;
+        for (hit, expected_key) in [
+            ("model", "roles.compaction"),
+            ("mode", "default_mode"),
+            ("context", "compaction_strategy"),
+        ] {
+            let mut agent = make_agent();
+            let rect = Rect::new(4, 2, 12, 1);
+            match hit {
+                "model" => agent.hit_model.rect = Some(rect),
+                "mode" => agent.hit_mode.rect = Some(rect),
+                "context" => agent.hit_context.rect = Some(rect),
+                _ => unreachable!(),
+            }
+            let outcome = agent.handle_mouse(&MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: 5,
+                row: 2,
+                modifiers: KeyModifiers::empty(),
+            });
+            assert!(matches!(
+                outcome,
+                InputOutcome::Action(Action::OpenSettingsFocus { key }) if key == expected_key
+            ));
+        }
     }
 }

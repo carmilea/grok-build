@@ -1,5 +1,6 @@
 //! Settings UI: command palette, settings modal, toggles, resets, and rollback.
 
+use super::setters;
 use super::setters::{
     pr13_effective_default, set_ask_user_question_timeout_enabled_inner, set_auto_dark_theme_inner,
     set_auto_light_theme_inner, set_auto_update_inner, set_collapsed_edit_blocks_inner,
@@ -57,6 +58,11 @@ pub(crate) fn refresh_open_settings_modals(app: &mut AppView) {
     let voice_stt_language_from_app = app.voice_config.language.clone();
     let subagent_model_inheritance_from_app = app.subagent_model_inheritance;
     for agent in app.agents.values_mut() {
+        let options_live = matches!(
+            agent.active_modal,
+            Some(ActiveModal::Settings { .. } | ActiveModal::ResetSettingsConfirm { .. })
+        )
+        .then(|| options_live_strip(agent));
         // Walk both `Settings` and `ResetSettingsConfirm`
         // The confirm dialog embeds settings state that must stay fresh through async persist failures
         let state_opt = match agent.active_modal.as_mut() {
@@ -67,6 +73,11 @@ pub(crate) fn refresh_open_settings_modals(app: &mut AppView) {
             _ => None,
         };
         if let Some(state) = state_opt {
+            if let Some(live) = options_live {
+                state.refresh_options_live(live);
+            }
+            state.set_option_sources(option_sources(&state.registry, &agent.session.cwd));
+            state.set_option_comparisons(option_comparisons(&state.pager_snapshot.roles));
             state.rebuild_rows();
             state.ui_snapshot = ui_snapshot.clone();
             state.pager_snapshot = crate::settings::PagerLocalSnapshot {
@@ -83,6 +94,7 @@ pub(crate) fn refresh_open_settings_modals(app: &mut AppView) {
                     .collect(),
                 model_capabilities: model_capabilities(&agent.session.models),
                 roles: configured_roles(),
+                profile_settings: profile_settings(),
                 coding_data_sharing_opt_out: coding_data_sharing_opt_out_from_app,
                 coding_data_sharing_lock: coding_data_sharing_lock_from_app,
                 // Prefer optimistic pending over confirmed active.
@@ -216,11 +228,16 @@ fn options_live_strip(
         }
         for attempt in attempts {
             let tokens = attempt.input_tokens.saturating_add(attempt.output_tokens);
-            if attempt.agent_id.is_some() {
-                live.other_role_tokens = live.other_role_tokens.saturating_add(tokens);
-            } else {
+            if attempt.role == "primary" {
                 live.primary_tokens = live.primary_tokens.saturating_add(tokens);
+            } else {
+                live.other_role_tokens = live.other_role_tokens.saturating_add(tokens);
             }
+            live.role_tokens
+                .entry(attempt.role.clone())
+                .and_modify(|total| *total = total.saturating_add(tokens))
+                .or_insert(tokens);
+            live.role_models.insert(attempt.role, attempt.model);
             let base = attempt
                 .cache_read_tokens
                 .saturating_add(attempt.input_tokens);
@@ -231,6 +248,221 @@ fn options_live_strip(
         }
     }
     live
+}
+
+struct OptionComparisonConfig<'a> {
+    roles: &'a xai_grok_shell::agent::profile::RolesConfig,
+    behaviors: &'a indexmap::IndexMap<String, xai_grok_shell::agent::profile::BehaviorConfig>,
+    profiles: &'a indexmap::IndexMap<String, xai_grok_shell::agent::profile::ExecutionProfile>,
+    modes: &'a indexmap::IndexMap<String, xai_grok_shell::agent::profile::AgentModeProfile>,
+    default_primary: &'a str,
+    default_profile: &'a str,
+    default_compaction: Option<&'a str>,
+}
+
+fn resolved_comparison(
+    target: crate::views::settings_modal::ComparisonTarget,
+    config: &OptionComparisonConfig<'_>,
+) -> Option<crate::views::settings_modal::OptionComparison> {
+    use crate::settings::SettingValue;
+    use crate::views::settings_modal::ComparisonTarget;
+    use xai_grok_shell::agent::profile::{ProfileRuntimeOverrides, ResolvedProfile};
+    let (mode, execution_profile) = match &target {
+        ComparisonTarget::Default => return None,
+        ComparisonTarget::Profile(name) => ("default".to_string(), Some(name.clone())),
+        ComparisonTarget::Mode(name) => (name.clone(), None),
+    };
+    let mut resolved = ResolvedProfile::resolve(
+        config.roles,
+        config.behaviors,
+        config.profiles,
+        config.modes,
+        config.default_primary,
+        config.default_profile,
+        &ProfileRuntimeOverrides {
+            model: None,
+            effort: None,
+            mode: Some(mode),
+            execution_profile,
+            compaction: None,
+        },
+    )
+    .ok()?;
+    if resolved.compaction.is_none() {
+        resolved.compaction = config.default_compaction.map(str::to_owned);
+    }
+    let mut values = std::collections::HashMap::new();
+    for role in xai_grok_shell::agent::profile::ModelRole::ALL {
+        if let Some(key) = role.setting_key() {
+            values.insert(key, SettingValue::String(resolved.role(role).model.clone()));
+        }
+    }
+    values.insert(
+        "default_model",
+        SettingValue::String(
+            resolved
+                .role(xai_grok_shell::agent::profile::ModelRole::Primary)
+                .model
+                .clone(),
+        ),
+    );
+    match &target {
+        ComparisonTarget::Profile(name) => {
+            values.insert("default_profile", SettingValue::String(name.clone()));
+        }
+        ComparisonTarget::Mode(name) => {
+            values.insert("default_mode", SettingValue::String(name.clone()));
+        }
+        ComparisonTarget::Default => {}
+    }
+    if let Some(strategy) = resolved
+        .compaction
+        .as_deref()
+        .and_then(xai_grok_compaction::CompactionStrategy::parse)
+    {
+        values.insert("compaction_strategy", SettingValue::Enum(strategy.as_str()));
+    }
+    if let Some(mode) = resolved.permission_mode.as_deref()
+        && let Some(mode) = match mode {
+            "default" => Some("default"),
+            "ask" => Some("ask"),
+            "auto" => Some("auto"),
+            "always-approve" => Some("always-approve"),
+            _ => None,
+        }
+    {
+        values.insert("permission_mode", SettingValue::Enum(mode));
+    }
+    if let Some(mode) = resolved.outside_voice.as_deref()
+        && let Some(mode) = match mode {
+            "off" => Some("off"),
+            "on" => Some("on"),
+            "auto" => Some("auto"),
+            _ => None,
+        }
+    {
+        values.insert("outside_voice", SettingValue::Enum(mode));
+    }
+    if let Some(mode) = resolved.mid_turn_input.as_deref() {
+        let mode = if mode == "steer" { "steer" } else { "queue" };
+        values.insert("follow_up_behavior", SettingValue::Enum(mode));
+    }
+    Some(crate::views::settings_modal::OptionComparison { target, values })
+}
+
+fn option_comparisons(
+    roles: &xai_grok_shell::agent::profile::RolesConfig,
+) -> Vec<crate::views::settings_modal::OptionComparison> {
+    let Ok(raw) = xai_grok_shell::config::load_effective_config() else {
+        return vec![];
+    };
+    if !["profiles", "modes"].iter().any(|key| {
+        raw.get(*key)
+            .and_then(toml::Value::as_table)
+            .is_some_and(|entries| !entries.is_empty())
+    }) {
+        return vec![];
+    }
+    let empty = toml::Value::Table(toml::map::Map::new());
+    let Ok(behaviors): Result<
+        indexmap::IndexMap<_, xai_grok_shell::agent::profile::BehaviorConfig>,
+        _,
+    > = raw.get("behaviors").unwrap_or(&empty).clone().try_into() else {
+        return vec![];
+    };
+    let Ok(profiles): Result<
+        indexmap::IndexMap<_, xai_grok_shell::agent::profile::ExecutionProfile>,
+        _,
+    > = raw.get("profiles").unwrap_or(&empty).clone().try_into() else {
+        return vec![];
+    };
+    let Ok(configured_modes): Result<
+        indexmap::IndexMap<_, xai_grok_shell::agent::profile::AgentModeProfile>,
+        _,
+    > = raw.get("modes").unwrap_or(&empty).clone().try_into() else {
+        return vec![];
+    };
+    let mut modes = xai_grok_shell::agent::mode::builtin_modes();
+    modes.extend(configured_modes);
+    let default_primary = raw
+        .get("models")
+        .and_then(toml::Value::as_table)
+        .and_then(|models| models.get("default"))
+        .and_then(toml::Value::as_str)
+        .unwrap_or_else(|| xai_grok_shell::models::default_model());
+    let default_profile = raw
+        .get("default_profile")
+        .and_then(toml::Value::as_str)
+        .unwrap_or("default");
+    let default_compaction = raw
+        .get("compaction")
+        .and_then(toml::Value::as_table)
+        .and_then(|table| table.get("strategy"))
+        .and_then(toml::Value::as_str);
+    let config = OptionComparisonConfig {
+        roles,
+        behaviors: &behaviors,
+        profiles: &profiles,
+        modes: &modes,
+        default_primary,
+        default_profile,
+        default_compaction,
+    };
+    let mut comparisons = Vec::new();
+    for name in profiles.keys() {
+        if let Some(comparison) = resolved_comparison(
+            crate::views::settings_modal::ComparisonTarget::Profile(name.clone()),
+            &config,
+        ) {
+            comparisons.push(comparison);
+        }
+    }
+    let mut mode_names = std::collections::BTreeSet::from([
+        "default".to_string(),
+        "flow".to_string(),
+        "tickets".to_string(),
+    ]);
+    mode_names.extend(modes.keys().cloned());
+    for name in mode_names {
+        if let Some(comparison) = resolved_comparison(
+            crate::views::settings_modal::ComparisonTarget::Mode(name.clone()),
+            &config,
+        ) {
+            comparisons.push(comparison);
+        }
+    }
+    comparisons
+}
+
+/// Refresh due options strips at the normal UI tick without changing unrelated modal snapshots.
+pub(crate) fn refresh_open_options_live(app: &mut AppView) -> bool {
+    let mut refreshed = false;
+    for agent in app.agents.values_mut() {
+        let due = match agent.active_modal.as_ref() {
+            Some(crate::views::modal::ActiveModal::Settings { state }) => {
+                state.options_live_refresh_due()
+            }
+            Some(crate::views::modal::ActiveModal::ResetSettingsConfirm {
+                settings_state, ..
+            }) => settings_state.options_live_refresh_due(),
+            _ => false,
+        };
+        if !due {
+            continue;
+        }
+        let live = options_live_strip(agent);
+        match agent.active_modal.as_mut() {
+            Some(crate::views::modal::ActiveModal::Settings { state }) => {
+                state.refresh_options_live(live)
+            }
+            Some(crate::views::modal::ActiveModal::ResetSettingsConfirm {
+                settings_state, ..
+            }) => settings_state.refresh_options_live(live),
+            _ => {}
+        }
+        refreshed = true;
+    }
+    refreshed
 }
 
 fn option_sources(
@@ -351,6 +583,7 @@ pub(in crate::app::dispatch) fn dispatch_open_settings(
             .collect(),
         model_capabilities: model_capabilities(&agent.session.models),
         roles: configured_roles(),
+        profile_settings: profile_settings(),
         coding_data_sharing_opt_out: coding_data_sharing_opt_out_from_app,
         coding_data_sharing_lock: coding_data_sharing_lock_from_app,
         // Prefer optimistic pending over confirmed active.
@@ -375,6 +608,7 @@ pub(in crate::app::dispatch) fn dispatch_open_settings(
     state.enable_options_panel(live);
     let sources = option_sources(&state.registry, &agent.session.cwd);
     state.set_option_sources(sources);
+    state.set_option_comparisons(option_comparisons(&state.pager_snapshot.roles));
     if let Some(key) = focus_key
         && state.focus_key(key)
     {
@@ -738,6 +972,48 @@ fn agent_available_models(app: &AppView) -> Vec<(String, acp::ModelId)> {
     Vec::new()
 }
 
+pub(crate) fn profile_settings() -> crate::settings::ProfileSettingsSnapshot {
+    let mut snapshot = crate::settings::ProfileSettingsSnapshot::default();
+    let Ok(raw) = xai_grok_shell::config::load_effective_config() else {
+        return snapshot;
+    };
+    if let Some(value) = raw.get("default_profile").and_then(toml::Value::as_str)
+        && !value.is_empty()
+    {
+        snapshot.default_profile = value.to_string();
+    }
+    if let Some(value) = raw.get("default_mode").and_then(toml::Value::as_str)
+        && !value.is_empty()
+    {
+        snapshot.default_mode = value.to_string();
+    }
+    if let Some(strategy) = raw
+        .get("compaction")
+        .and_then(toml::Value::as_table)
+        .and_then(|table| table.get("strategy"))
+        .and_then(toml::Value::as_str)
+        .and_then(xai_grok_compaction::CompactionStrategy::parse)
+    {
+        snapshot.compaction_strategy = strategy.as_str().to_string();
+    }
+    if let Some(mode) = raw.get("orchestration").and_then(toml::Value::as_str)
+        && matches!(mode, "explicit" | "ask" | "auto")
+    {
+        snapshot.orchestration = mode.to_string();
+    }
+    for (table, names) in [
+        ("profiles", &mut snapshot.profile_names),
+        ("modes", &mut snapshot.mode_names),
+    ] {
+        if let Some(entries) = raw.get(table).and_then(toml::Value::as_table) {
+            names.extend(entries.keys().cloned());
+        }
+        names.sort();
+        names.dedup();
+    }
+    snapshot
+}
+
 pub(crate) fn configured_roles() -> xai_grok_shell::agent::profile::RolesConfig {
     xai_grok_shell::config::load_effective_config()
         .ok()
@@ -782,6 +1058,7 @@ pub(crate) fn build_pager_snapshot(app: &AppView) -> crate::settings::PagerLocal
         available_models: agent_available_models(app),
         model_capabilities,
         roles,
+        profile_settings: profile_settings(),
         coding_data_sharing_opt_out: app.coding_data_retention_opt_out,
         coding_data_sharing_lock: app.coding_data_sharing_lock(),
         plan_mode_active: agent_plan_mode(app),
@@ -900,6 +1177,17 @@ pub(in crate::app::dispatch) fn action_for_reset(
         ("permission_mode", SettingValue::Enum("default")) => Some(Action::SetPermissionMode(
             crate::app::actions::PermissionModeKind::Default,
         )),
+        ("default_profile", SettingValue::String(s)) => {
+            Some(Action::SetDefaultProfile((*s).to_string()))
+        }
+        ("default_mode", SettingValue::String(s)) => Some(Action::SetDefaultMode((*s).to_string())),
+        ("compaction_strategy", SettingValue::Enum(s)) => {
+            Some(Action::SetCompactionStrategy((*s).to_string()))
+        }
+        ("orchestration", SettingValue::Enum(s)) => {
+            Some(Action::SetOrchestration((*s).to_string()))
+        }
+        ("outside_voice", SettingValue::Enum(s)) => Some(Action::SetOutsideVoice((*s).to_string())),
         // default_model: an empty string becomes ClearDefaultModel; non-empty is a registry/dispatch skew guard
         ("default_model", SettingValue::String(s)) => {
             if s.is_empty() {
@@ -1109,6 +1397,17 @@ pub(in crate::app::dispatch) fn apply_setting_rollback(
             // Sync the per-session auto flag only for a permission_mode rollback
             // Other rollback arms must not clobber it from the global canonical
             sync_active_auto_flag(app);
+        }
+        (
+            key @ ("default_profile"
+            | "default_mode"
+            | "compaction_strategy"
+            | "orchestration"
+            | "outside_voice"),
+            value,
+        ) => {
+            refresh_open_settings_modals(app);
+            setters::set_profile_snapshot_value(app, key, value);
         }
         // default_model: best-effort rollback. If the prior model no longer resolves, leave the optimistic value and log.
         ("default_model", SettingValue::String(s)) => {

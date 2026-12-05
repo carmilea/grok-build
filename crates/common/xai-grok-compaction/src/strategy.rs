@@ -316,9 +316,33 @@ impl StrategyRegistry {
                 .await?;
             let entries = ground_summary(&raw, &source);
             if entries.is_empty() {
-                return Err(CompactionError::UngroundedSummary);
+                if !matches!(
+                    strategy,
+                    CompactionStrategy::Summary
+                        | CompactionStrategy::Transcript
+                        | CompactionStrategy::Segments
+                ) {
+                    return Err(CompactionError::UngroundedSummary);
+                }
+                let text = source
+                    .iter()
+                    .map(|item| item.text())
+                    .filter(|text| !text.trim().is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n\n")
+                    .chars()
+                    .take(8_000)
+                    .collect::<String>();
+                if text.is_empty() {
+                    return Err(CompactionError::UngroundedSummary);
+                }
+                vec![GroundedSummary {
+                    text: format!("Source-grounded compacted context\n{text}"),
+                    source_indices: (0..source.len()).collect(),
+                }]
+            } else {
+                entries
             }
-            entries
         };
 
         let mut body = render_grounded(&grounded);

@@ -417,6 +417,18 @@ fn every_dynamic_enum_setting_has_action_for_string_arm() {
         let empty_action = action_for_string(meta.key, String::new(), &snapshot);
         let nonempty_action = action_for_string(meta.key, "Test Model".to_string(), &snapshot);
         match meta.key {
+            "default_profile" => {
+                assert!(matches!(
+                    nonempty_action,
+                    Some(Action::SetDefaultProfile(value)) if value == "Test Model"
+                ));
+            }
+            "default_mode" => {
+                assert!(matches!(
+                    nonempty_action,
+                    Some(Action::SetDefaultMode(value)) if value == "Test Model"
+                ));
+            }
             "default_model" => {
                 assert!(
                     matches!(empty_action, Some(Action::ClearDefaultModel)),
@@ -656,7 +668,7 @@ fn rows_contain_categories_and_settings_through_pr_14() {
             &SettingCategory::Privacy,
             &SettingCategory::Models,
             &SettingCategory::ModelRoles,
-            // The Session category has no registered settings, so its header is not emitted
+            &SettingCategory::Session,
             // Advanced category (first entries: `show_tips`, `auto_update`)
             &SettingCategory::Advanced,
         ]
@@ -723,8 +735,10 @@ fn rows_contain_categories_and_settings_through_pr_14() {
             // voice_keybind_enabled, voice_capture_mode, and voice_stt_language hidden when the voice gate is off
             // SHELL-owned permission_mode (Agent category).
             "permission_mode",
+            "outside_voice",
             // SHELL-owned remember_tool_approvals (Agent category, registered right after permission_mode)
             "remember_tool_approvals",
+            "default_mode",
             // SHELL-owned default_selected_permission (Agent category, colocated with permission_mode / plan_mode)
             "default_selected_permission",
             // SHELL-owned ask_user_question timeout (Agent category, registered directly above plan_mode)
@@ -734,6 +748,7 @@ fn rows_contain_categories_and_settings_through_pr_14() {
             // SHELL-owned coding_data_sharing (Privacy category).
             "coding_data_sharing",
             // SHELL-owned default_model (Models category).
+            "default_profile",
             "default_model",
             // SHELL-owned `[features]` row (Models category, registered right after default_model)
             "subagent_model_inheritance",
@@ -754,7 +769,9 @@ fn rows_contain_categories_and_settings_through_pr_14() {
             "roles.image",
             "roles.classifier",
             "roles.memory",
-            // `auto_compact_threshold_percent` (Session category) is not exposed in the modal
+            // Session profile-layer defaults.
+            "compaction_strategy",
+            "orchestration",
             // Advanced category.
             "show_tips",
             // Per-tip contextual-hints GROUP row, placed right after `show_tips`
@@ -7799,6 +7816,14 @@ fn make_options_state() -> SettingsModalState {
         primary_tokens: 12_345,
         other_role_tokens: 678,
         primary_model: Some("grok-4".to_string()),
+        role_tokens: std::collections::BTreeMap::from([
+            ("compaction".to_string(), 678),
+            ("primary".to_string(), 12_345),
+        ]),
+        role_models: std::collections::BTreeMap::from([
+            ("compaction".to_string(), "grok-4-mini".to_string()),
+            ("primary".to_string(), "grok-4".to_string()),
+        ]),
         ..super::OptionsLiveStrip::default()
     });
     state
@@ -7879,6 +7904,62 @@ fn options_panel_function_keys_preview_compare_and_copy_typed_value() {
         out,
         SettingsKeyOutcome::Action(Action::SetCompactMode(false))
     ));
+}
+
+#[test]
+fn options_panel_compare_cycles_profiles_and_modes_and_copy_stays_typed() {
+    let mut state = make_options_state();
+    state.set_option_comparisons(vec![
+        super::OptionComparison {
+            target: super::ComparisonTarget::Profile("release".to_string()),
+            values: std::collections::HashMap::from([(
+                "compaction_strategy",
+                SettingValue::Enum("handoff"),
+            )]),
+        },
+        super::OptionComparison {
+            target: super::ComparisonTarget::Mode("review".to_string()),
+            values: std::collections::HashMap::from([(
+                "compaction_strategy",
+                SettingValue::Enum("evict"),
+            )]),
+        },
+    ]);
+    assert!(state.focus_key("compaction_strategy"));
+    let out = handle_settings_key(
+        &mut state,
+        &KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE),
+    );
+    assert!(matches!(out, SettingsKeyOutcome::Changed));
+    assert_eq!(
+        super::options_panel::comparison_value(&state, "compaction_strategy"),
+        Some(SettingValue::Enum("summary"))
+    );
+    for expected in ["handoff", "evict"] {
+        let out = handle_settings_key(
+            &mut state,
+            &KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE),
+        );
+        assert!(matches!(out, SettingsKeyOutcome::Changed));
+        assert_eq!(
+            super::options_panel::comparison_value(&state, "compaction_strategy"),
+            Some(SettingValue::Enum(expected))
+        );
+        let out = handle_settings_key(
+            &mut state,
+            &KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE),
+        );
+        assert!(matches!(
+            out,
+            SettingsKeyOutcome::Action(Action::SetCompactionStrategy(value)) if value == expected
+        ));
+    }
+    let out = handle_settings_key(
+        &mut state,
+        &KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE),
+    );
+    assert!(matches!(out, SettingsKeyOutcome::Changed));
+    assert!(!state.options.compare);
 }
 
 #[test]
@@ -8004,6 +8085,23 @@ fn options_panel_snapshots_per_theme_and_no_color() {
         "no-color meters lost their text:\n{rendered}"
     );
     insta::assert_snapshot!("options_panel_no_color", rendered);
+}
+
+#[test]
+fn options_panel_live_snapshot_refreshes_without_reopening() {
+    let mut state = make_options_state();
+    assert!(!state.options_live_refresh_due());
+    state.expire_options_live_for_test();
+    assert!(state.options_live_refresh_due());
+    state.refresh_options_live(super::OptionsLiveStrip {
+        context_percent: Some(23),
+        ..super::OptionsLiveStrip::default()
+    });
+    assert_eq!(
+        state.options_live().and_then(|live| live.context_percent),
+        Some(23)
+    );
+    assert!(!state.options_live_refresh_due());
 }
 
 #[test]

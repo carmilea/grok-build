@@ -275,6 +275,29 @@ impl SettingsModalState {
     pub fn enable_options_panel(&mut self, live: super::OptionsLiveStrip) {
         self.options.enabled = true;
         self.options.live = live;
+        self.options.live_refresh_at = Some(std::time::Instant::now());
+    }
+
+    pub fn refresh_options_live(&mut self, live: super::OptionsLiveStrip) {
+        self.options.live = live;
+        self.options.live_refresh_at = Some(std::time::Instant::now());
+    }
+
+    pub fn options_live_refresh_due(&self) -> bool {
+        self.options.enabled
+            && self
+                .options
+                .live_refresh_at
+                .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(1))
+    }
+
+    pub fn options_live(&self) -> Option<&super::OptionsLiveStrip> {
+        self.options.enabled.then_some(&self.options.live)
+    }
+
+    #[cfg(test)]
+    pub fn expire_options_live_for_test(&mut self) {
+        self.options.live_refresh_at = None;
     }
 
     pub fn options_panel_enabled(&self) -> bool {
@@ -283,6 +306,21 @@ impl SettingsModalState {
 
     pub fn set_option_sources(&mut self, sources: super::OptionSources) {
         self.options.sources = sources;
+    }
+
+    pub fn set_option_comparisons(&mut self, mut comparisons: Vec<super::OptionComparison>) {
+        comparisons.insert(
+            0,
+            super::OptionComparison {
+                target: super::ComparisonTarget::Default,
+                values: std::collections::HashMap::new(),
+            },
+        );
+        self.options.comparison_index = self
+            .options
+            .comparison_index
+            .min(comparisons.len().saturating_sub(1));
+        self.options.comparisons = comparisons;
     }
 
     /// TOML and the pull-down menu own Esc before the modal chrome does.
@@ -1052,6 +1090,17 @@ pub(super) fn action_for_enum_commit(key: SettingKey, choice: &'static str) -> O
             _ => None,
         },
         "hunk_tracker_mode" => Some(Action::SetHunkTrackerMode(choice.to_string())),
+        "compaction_strategy"
+            if xai_grok_compaction::CompactionStrategy::parse(choice).is_some() =>
+        {
+            Some(Action::SetCompactionStrategy(choice.to_string()))
+        }
+        "orchestration" if matches!(choice, "explicit" | "ask" | "auto") => {
+            Some(Action::SetOrchestration(choice.to_string()))
+        }
+        "outside_voice" if matches!(choice, "off" | "on" | "auto") => {
+            Some(Action::SetOutsideVoice(choice.to_string()))
+        }
         "screen_mode" => Some(Action::SetScreenMode(choice.to_string())),
         "voice_capture_mode" => Some(Action::SetVoiceCaptureMode(choice.to_string())),
         "voice_stt_language" => Some(Action::SetVoiceSttLanguage(choice.to_string())),
@@ -1082,6 +1131,8 @@ pub(super) fn action_for_string(
     snapshot: &PagerLocalSnapshot,
 ) -> Option<Action> {
     match key {
+        "default_profile" => Some(Action::SetDefaultProfile(value)),
+        "default_mode" => Some(Action::SetDefaultMode(value)),
         "default_model" => {
             if value.is_empty() {
                 Some(Action::ClearDefaultModel)

@@ -301,15 +301,16 @@ async fn usage_catalog_sessions_and_ledger_survive_reopen() {
         )
         .await
         .unwrap();
-    for (attempt_id, accepted, tokens, cost) in [
-        ("accepted", true, 10, Some(5)),
-        ("rejected", false, 20, Some(7)),
+    for (attempt_id, accepted, tokens, cost, role) in [
+        ("accepted", true, 10, Some(5), "primary"),
+        ("rejected", false, 20, Some(7), "compaction"),
     ] {
         let usage = UsageAttempt {
             attempt_id: attempt_id.into(),
             session_id: Some("session".into()),
             run_id: None,
             agent_id: None,
+            role: role.into(),
             provider: "xai".into(),
             model: "model".into(),
             accepted,
@@ -352,6 +353,13 @@ async fn usage_catalog_sessions_and_ledger_survive_reopen() {
     assert!(reader.catalog("xai").await.unwrap().is_some());
     let recent = reader.recent_usage_blocking(None, 24).unwrap();
     assert_eq!(recent.len(), 2);
+    assert_eq!(
+        recent
+            .iter()
+            .find(|attempt| attempt.attempt_id == "rejected")
+            .map(|attempt| attempt.role.as_str()),
+        Some("compaction")
+    );
     assert!(
         recent
             .iter()

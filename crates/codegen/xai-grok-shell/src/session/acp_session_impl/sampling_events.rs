@@ -364,6 +364,7 @@ impl SessionActor {
                             session_id: Some(self.session_id_string()),
                             run_id: None,
                             agent_id: None,
+                            role: "primary".to_string(),
                             provider: backend.unwrap_or_else(|| "unknown".into()),
                             model: model.to_owned(),
                             accepted,

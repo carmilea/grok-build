@@ -575,6 +575,16 @@ pub enum Action {
     /// Clear the persisted default model (`cfg.models.default = None`).
     /// Active session's model is unchanged; next session resolves via the shell's default-resolution chain.
     ClearDefaultModel,
+    /// Commit the default execution profile name.
+    SetDefaultProfile(String),
+    /// Commit the default named agent mode.
+    SetDefaultMode(String),
+    /// Commit a canonical compaction strategy.
+    SetCompactionStrategy(String),
+    /// Commit the orchestration launch policy (`explicit`, `ask`, or `auto`).
+    SetOrchestration(String),
+    /// Commit the user-only outside-voice mode (`off`, `on`, or `auto`).
+    SetOutsideVoice(String),
     /// Commit a canonical model-role assignment; `None` writes explicit primary inheritance.
     SetModelRole {
         role: xai_grok_shell::agent::profile::ModelRole,

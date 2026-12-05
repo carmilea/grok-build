@@ -1185,6 +1185,38 @@ pub(crate) async fn persist_setting(
                 .await
                 .map_err(|e| e.to_string())
         }
+        "default_profile" => {
+            let SettingValue::String(s) = value else {
+                return Err(kind_mismatch("default_profile", "String", &value));
+            };
+            xai_grok_shell::util::config::set_default_profile(s)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        "default_mode" => {
+            let SettingValue::String(s) = value else {
+                return Err(kind_mismatch("default_mode", "String", &value));
+            };
+            xai_grok_shell::util::config::set_default_mode(s)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        "compaction_strategy" => {
+            let SettingValue::Enum(s) = value else {
+                return Err(kind_mismatch("compaction_strategy", "Enum", &value));
+            };
+            xai_grok_shell::util::config::set_compaction_strategy(s.to_string())
+                .await
+                .map_err(|e| e.to_string())
+        }
+        "orchestration" => {
+            let SettingValue::Enum(s) = value else {
+                return Err(kind_mismatch("orchestration", "Enum", &value));
+            };
+            xai_grok_shell::util::config::set_orchestration(s.to_string())
+                .await
+                .map_err(|e| e.to_string())
+        }
         "default_model" => {
             let SettingValue::String(s) = value else {
                 return Err(kind_mismatch("default_model", "String", &value));

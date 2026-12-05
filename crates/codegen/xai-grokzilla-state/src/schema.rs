@@ -2,7 +2,7 @@ use rusqlite::TransactionBehavior;
 
 use crate::{Result, StateError};
 
-pub const USER_VERSION: u32 = 3;
+pub const USER_VERSION: u32 = 4;
 
 const V1: &str = "
 CREATE TABLE sessions (
@@ -138,6 +138,11 @@ CREATE TABLE session_tree_active (
 ) STRICT;
 ";
 
+const V4: &str = "
+ALTER TABLE usage_attempts ADD COLUMN role TEXT NOT NULL DEFAULT 'primary';
+CREATE INDEX usage_role_time ON usage_attempts(role, created_at_ms);
+";
+
 pub(crate) fn migrate(conn: &mut rusqlite::Connection) -> Result<()> {
     let found = user_version(conn)?;
     if found > USER_VERSION {
@@ -159,6 +164,7 @@ pub(crate) fn migrate(conn: &mut rusqlite::Connection) -> Result<()> {
             0 => tx.execute_batch(V1)?,
             1 => tx.execute_batch(V2)?,
             2 => tx.execute_batch(V3)?,
+            3 => tx.execute_batch(V4)?,
             _ => unreachable!("version was checked against USER_VERSION"),
         }
         version += 1;

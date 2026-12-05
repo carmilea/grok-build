@@ -638,6 +638,9 @@ fn available_commands_orders_builtins_first() {
     assert_eq!(
         names,
         [
+            "mode",
+            "tickets",
+            "flow",
             "compact",
             "always-approve",
             "flush",

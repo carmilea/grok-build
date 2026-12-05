@@ -100,6 +100,10 @@ pub enum DynamicEnumSource {
     ActiveModelCatalog,
     /// Models that satisfy a role's stage-1 capability requirements.
     ModelRole(xai_grok_shell::agent::profile::ModelRole),
+    /// Execution profiles from the effective configuration.
+    ExecutionProfiles,
+    /// Built-in and configured agent modes.
+    AgentModes,
 }
 
 /// Build the owned choice list for a `DynamicEnum` at picker-open time.
@@ -108,18 +112,42 @@ pub fn dynamic_enum_choices(
     source: DynamicEnumSource,
     snapshot: &PagerLocalSnapshot,
 ) -> Vec<OwnedEnumChoice> {
-    let role = match source {
+    let names = match source {
+        DynamicEnumSource::ExecutionProfiles => {
+            return snapshot
+                .profile_settings
+                .profile_names
+                .iter()
+                .map(|name| OwnedEnumChoice {
+                    canonical: name.clone(),
+                    display: name.clone(),
+                    description: "Execution profile for workflows, goals, and swarms.".to_string(),
+                })
+                .collect();
+        }
+        DynamicEnumSource::AgentModes => {
+            return snapshot
+                .profile_settings
+                .mode_names
+                .iter()
+                .map(|name| OwnedEnumChoice {
+                    canonical: name.clone(),
+                    display: name.clone(),
+                    description: "Agent mode applied to new sessions.".to_string(),
+                })
+                .collect();
+        }
         DynamicEnumSource::ActiveModelCatalog => None,
         DynamicEnumSource::ModelRole(role) => Some(role),
     };
     let mut out = Vec::with_capacity(snapshot.available_models.len() + 1);
     out.push(OwnedEnumChoice {
-        canonical: if role.is_some() {
+        canonical: if names.is_some() {
             "inherit".to_string()
         } else {
             String::new()
         },
-        display: if role.is_some() {
+        display: if names.is_some() {
             "Inherit primary".to_string()
         } else {
             "(no override)".to_string()
@@ -127,7 +155,7 @@ pub fn dynamic_enum_choices(
         description: "Inherit the default model (no per-user override).".to_string(),
     });
     for (name, id) in &snapshot.available_models {
-        if role.is_some_and(|role| {
+        if names.is_some_and(|role| {
             !snapshot
                 .model_capabilities
                 .get(id)
@@ -344,6 +372,34 @@ impl CodingDataSharingLock {
     }
 }
 
+/// Profile-layer values and runtime catalogs used by the options panel.
+#[derive(Debug, Clone)]
+pub struct ProfileSettingsSnapshot {
+    pub default_profile: String,
+    pub default_mode: String,
+    pub compaction_strategy: String,
+    pub orchestration: String,
+    pub profile_names: Vec<String>,
+    pub mode_names: Vec<String>,
+}
+
+impl Default for ProfileSettingsSnapshot {
+    fn default() -> Self {
+        Self {
+            default_profile: "default".to_string(),
+            default_mode: "default".to_string(),
+            compaction_strategy: "summary".to_string(),
+            orchestration: "explicit".to_string(),
+            profile_names: vec!["default".to_string()],
+            mode_names: vec![
+                "default".to_string(),
+                "flow".to_string(),
+                "tickets".to_string(),
+            ],
+        }
+    }
+}
+
 /// Snapshot of pager-local state captured when the modal opens.
 /// Used by `current_value_for` to render against LIVE state rather than the on-disk `UiConfig`.
 /// Refreshed by `refresh_open_settings_modals` after every mutation.
@@ -366,6 +422,8 @@ pub struct PagerLocalSnapshot {
         std::collections::HashMap<acp::ModelId, xai_grok_shell::agent::profile::ModelCapabilities>,
     /// Canonical role assignments from the effective configuration.
     pub roles: xai_grok_shell::agent::profile::RolesConfig,
+    /// Default profile-layer selections and available profile/mode names.
+    pub profile_settings: ProfileSettingsSnapshot,
     /// Whether the user has opted OUT of coding data sharing. Lives in auth metadata (no `UiConfig` field). The mapping
     /// is inverted: `opt_out == false` renders as the canonical "opt-in". The snapshot default is `true` (opted out) to
     /// match the safer consumer default.
@@ -411,6 +469,7 @@ impl Default for PagerLocalSnapshot {
             available_models: Vec::new(),
             model_capabilities: std::collections::HashMap::new(),
             roles: xai_grok_shell::agent::profile::RolesConfig::default(),
+            profile_settings: ProfileSettingsSnapshot::default(),
             coding_data_sharing_opt_out: true,
             coding_data_sharing_lock: None,
             plan_mode_active: false,
@@ -776,6 +835,26 @@ pub fn current_value_for(
         // None (no catalog yet) renders as the empty string
         "default_model" => Some(SettingValue::String(
             pager.current_model_name.clone().unwrap_or_default(),
+        )),
+        "default_profile" => Some(SettingValue::String(
+            pager.profile_settings.default_profile.clone(),
+        )),
+        "default_mode" => Some(SettingValue::String(
+            pager.profile_settings.default_mode.clone(),
+        )),
+        "compaction_strategy" => Some(SettingValue::Enum(
+            xai_grok_compaction::CompactionStrategy::parse(
+                &pager.profile_settings.compaction_strategy,
+            )
+            .unwrap_or(xai_grok_compaction::CompactionStrategy::Summary)
+            .as_str(),
+        )),
+        "orchestration" => Some(SettingValue::Enum(
+            match pager.profile_settings.orchestration.as_str() {
+                "ask" => "ask",
+                "auto" => "auto",
+                _ => "explicit",
+            },
         )),
         // max_thoughts_width: `u16` widened to `i64`.
         "max_thoughts_width" => Some(SettingValue::Int(ui.max_thoughts_width as i64)),

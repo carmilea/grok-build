@@ -271,14 +271,21 @@ impl ModelsManager {
                 })
             })
             .or_else(|| {
-                crate::session::grokzilla_state::cached_models(
-                    &crate::util::grok_home::grok_home(),
-                    &scope,
-                )
-                .map(|cached| {
-                    cached_etag = cached.etag;
-                    cached.models
-                })
+                #[cfg(test)]
+                {
+                    None
+                }
+                #[cfg(not(test))]
+                {
+                    crate::session::grokzilla_state::cached_models(
+                        &crate::util::grok_home::grok_home(),
+                        &scope,
+                    )
+                    .map(|cached| {
+                        cached_etag = cached.etag;
+                        cached.models
+                    })
+                }
             });
         let has_prefetched = prefetched_models.is_some();
         let catalog = resolve_model_catalog(cfg, prefetched_models.clone());

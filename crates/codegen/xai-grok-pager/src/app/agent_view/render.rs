@@ -1304,6 +1304,26 @@ impl AgentView {
                 Line::from(Span::styled(label, mode_style)),
             );
         }
+        if let Some(model) = self.session.models.current_model_name() {
+            status.push(
+                "model",
+                Line::from(Span::styled(
+                    format!("model:{model}"),
+                    bg.fg(theme.accent_model),
+                )),
+            );
+        }
+        let mode = self
+            .session_mode_pending
+            .as_ref()
+            .unwrap_or(&self.session_mode);
+        status.push(
+            "mode",
+            Line::from(Span::styled(
+                format!("mode:{}", mode.as_id()),
+                bg.fg(theme.accent_plan),
+            )),
+        );
         let ctx_used = self.context_state.as_ref().map(|c| c.used);
         let model_window = self.session.models.get_context_window();
         let ctx_total = self
@@ -1375,6 +1395,8 @@ impl AgentView {
         self.hit_bg_status.rect = areas.get("bg_tasks").copied();
         self.hit_goal_status.rect = areas.get("goal").copied();
         self.hit_context.rect = areas.get("context").copied();
+        self.hit_model.rect = areas.get("model").copied();
+        self.hit_mode.rect = areas.get("mode").copied();
         self.hit_credits.rect = areas.get("credits").copied();
         self.hit_plan_button.rect = areas.get("plan").copied();
         let dropdown_open = self.prompt.any_dropdown_open();

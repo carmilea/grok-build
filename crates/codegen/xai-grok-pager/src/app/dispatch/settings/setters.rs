@@ -1860,6 +1860,70 @@ pub(in crate::app::dispatch) fn set_model_role(
     }]
 }
 
+/// Apply an optimistic profile-layer value to every open options snapshot.
+pub(in crate::app::dispatch) fn set_profile_snapshot_value(
+    app: &mut AppView,
+    key: crate::settings::SettingKey,
+    value: &crate::settings::SettingValue,
+) {
+    for agent in app.agents.values_mut() {
+        let state = match agent.active_modal.as_mut() {
+            Some(crate::views::modal::ActiveModal::Settings { state }) => Some(state.as_mut()),
+            Some(crate::views::modal::ActiveModal::ResetSettingsConfirm {
+                settings_state, ..
+            }) => Some(settings_state.as_mut()),
+            _ => None,
+        };
+        let Some(state) = state else { continue };
+        match (key, value) {
+            ("default_profile", crate::settings::SettingValue::String(value)) => {
+                state
+                    .pager_snapshot
+                    .profile_settings
+                    .default_profile
+                    .clone_from(value);
+            }
+            ("default_mode", crate::settings::SettingValue::String(value)) => {
+                state
+                    .pager_snapshot
+                    .profile_settings
+                    .default_mode
+                    .clone_from(value);
+            }
+            ("compaction_strategy", crate::settings::SettingValue::Enum(value)) => {
+                state.pager_snapshot.profile_settings.compaction_strategy = (*value).to_string();
+            }
+            ("orchestration", crate::settings::SettingValue::Enum(value)) => {
+                state.pager_snapshot.profile_settings.orchestration = (*value).to_string();
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Persist one of the profile-layer defaults without introducing a generic stringly typed action.
+pub(in crate::app::dispatch) fn set_profile_setting(
+    app: &mut AppView,
+    key: crate::settings::SettingKey,
+    value: crate::settings::SettingValue,
+) -> Vec<Effect> {
+    let snapshot = crate::app::dispatch::settings::ui::build_pager_snapshot(app);
+    let Some(rollback_value) = crate::settings::current_value_for(key, &app.current_ui, &snapshot)
+    else {
+        return vec![];
+    };
+    if rollback_value == value {
+        return vec![];
+    }
+    set_profile_snapshot_value(app, key, &value);
+    app.show_toast(&format!("✓ {key}: {value:?} (restart to apply)"));
+    vec![Effect::PersistSetting {
+        key,
+        value,
+        rollback_value,
+    }]
+}
+
 /// Clear the default model override.
 /// Persists `[models].default = None`; does NOT mutate the active session's current model.
 pub(in crate::app::dispatch) fn clear_default_model(app: &mut AppView) -> Vec<Effect> {

@@ -223,6 +223,8 @@ pub struct UsageAttempt {
     pub session_id: Option<String>,
     pub run_id: Option<String>,
     pub agent_id: Option<String>,
+    /// Resolved model role (`primary`, `compaction`, `verifier`, and so on).
+    pub role: String,
     pub provider: String,
     pub model: String,
     pub accepted: bool,

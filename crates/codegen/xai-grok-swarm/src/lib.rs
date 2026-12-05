@@ -727,6 +727,7 @@ async fn drive(
                         session_id: run.session_id.clone(),
                         run_id: Some(run.run_id.clone()),
                         agent_id: Some(completion.agent_id.clone()),
+                        role: completion.role.as_str().into(),
                         provider: "task".into(),
                         model: completion.model.clone(),
                         accepted: output.success,

@@ -5226,7 +5226,7 @@ impl AppView {
     /// Produces redraws when there are running entries with animated accents.
     pub fn tick(&mut self) -> bool {
         self.fps_hud.note_tick();
-        let mut needs_redraw = false;
+        let mut needs_redraw = crate::app::dispatch::refresh_open_options_live(self);
         if self
             .start_splash
             .as_ref()
@@ -5599,6 +5599,14 @@ impl AppView {
         }
         if self.minimal_state.needs_frames() {
             return TickDemand::Fast;
+        }
+        if self.agents.values().any(|agent| {
+            matches!(
+                agent.active_modal,
+                Some(crate::views::modal::ActiveModal::Settings { .. })
+            )
+        }) {
+            return TickDemand::Slow;
         }
         if self
             .agents

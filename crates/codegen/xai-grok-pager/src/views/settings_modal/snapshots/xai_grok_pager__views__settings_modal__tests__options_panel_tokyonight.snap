@@ -22,13 +22,13 @@ expression: "options_snapshot(&mut state, 120, 30)"
 │                                   ││  Group tool calls                                         on  default           │
 │                                   ││  Collapsed edit blocks                                    off  default          │
 │                                   ││  Match display refresh rate                               on  default           │
-│                                   ││                                                                                 │
 │                                   ││╭ help ─────────────────────────────────────────────────────────────────────────╮│
 │                                   │││Reduce padding around messages for more content density. Auto-enabled while the││
 │                                   │││terminal is 20 rows or shorter.                                                ││
 │Tab switch · / search              ││╰───────────────────────────────────────────────────────────────────────────────╯│
 ╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────╯
 ╭ ³ context ──────────────────────╮╭ ⁴ cache ──────────────────────────╮╭ ⁵ roles (tokens today) ──────────────────────╮
-│                              78%││⣀⣀⣀⣀⡠⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠔⠒⠒⠒⠒ hit  91%││grok-4 12345  other roles 678                 │
+│                              78%││⣀⣀⣀⣀⡠⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤⠔⠒⠒⠒⠒ hit  91%││compaction grok-4-mini 678                  5%│
+│                                 ││                                   ││primary grok-4 12345                       94%│
 ╰─────────────────────────────────╯╰───────────────────────────────────╯╰──────────────────────────────────────────────╯
  1Help  2Done  3TOML  4Edit  5Copy  6Compare  9Menu  10Quit

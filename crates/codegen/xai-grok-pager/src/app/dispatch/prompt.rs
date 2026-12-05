@@ -869,6 +869,7 @@ pub(super) fn dispatch_send_prompt_submission(
                         &agent.session.models,
                     ),
                     roles: crate::app::dispatch::settings::ui::configured_roles(),
+                    profile_settings: crate::app::dispatch::settings::ui::profile_settings(),
                     coding_data_sharing_opt_out: coding_data_sharing_opt_out_from_app,
                     coding_data_sharing_lock: coding_data_sharing_lock_from_app,
                     // Prefer optimistic pending over confirmed active.

@@ -1057,6 +1057,8 @@ pub struct AgentView {
     /// Whether the mouse is hovering over the prompt widget.
     pub hovered_prompt: bool,
     pub hit_context: HitArea,
+    pub hit_model: HitArea,
+    pub hit_mode: HitArea,
     pub hit_credits: HitArea,
     pub hit_todo_close: HitArea,
     pub hit_bg_close: HitArea,
