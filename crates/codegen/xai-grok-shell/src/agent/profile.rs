@@ -455,6 +455,8 @@ pub struct ResolvedProfile {
     pub outside_voice: Option<String>,
     pub limits: ModeLimits,
     pub session_tree: SessionTreeMode,
+    /// Present when an unauthenticated primary was replaced with a credential-backed provider model.
+    pub credential_fallback: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -685,6 +687,7 @@ impl ResolvedProfile {
             tools: resolved_mode.tools,
             permission_mode: resolved_mode.permission_mode,
             limits: resolved_mode.limits,
+            credential_fallback: None,
             execution_profile,
             roles: resolved_roles,
             assignments: effective_roles,

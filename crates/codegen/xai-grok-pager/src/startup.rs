@@ -4,6 +4,69 @@
 
 pub(crate) const DOCTOR_ACTION: &str = "Run /doctor for details and fixes.";
 
+/// Print the informational header before entering the alternate screen. No discovery in this
+/// path performs network I/O; resource discovery uses the same local trust gates as `gz inspect`.
+pub async fn emit_session_header(
+    config: &xai_grok_shell::agent::config::Config,
+    cwd: &std::path::Path,
+) {
+    if config.cli.quiet_startup == Some(true) {
+        return;
+    }
+    eprintln!("Grokzilla {}", xai_grok_version::VERSION);
+    match config.resolve_profile() {
+        Ok(profile) => {
+            if let Some(primary) = profile
+                .roles
+                .get(&xai_grok_shell::agent::profile::ModelRole::Primary)
+            {
+                let behavior = profile.behavior.as_deref().unwrap_or("default");
+                let harness = config
+                    .behaviors
+                    .get(behavior)
+                    .and_then(|behavior| behavior.harness.as_deref())
+                    .unwrap_or("standard");
+                eprintln!(
+                    "mode: {} · model: {} · behavior: {behavior} · harness: {harness}",
+                    profile.mode.as_deref().unwrap_or("default"),
+                    primary.model
+                );
+                let overridden = profile
+                    .roles
+                    .iter()
+                    .filter(|(role, assignment)| {
+                        **role != xai_grok_shell::agent::profile::ModelRole::Primary
+                            && assignment.model != primary.model
+                    })
+                    .map(|(role, assignment)| format!("{role:?}={}", assignment.model))
+                    .collect::<Vec<_>>();
+                if !overridden.is_empty() {
+                    eprintln!("roles: {}", overridden.join(", "));
+                }
+            }
+            if let Some(reason) = profile.credential_fallback.as_deref() {
+                eprintln!("model fallback: {reason}");
+            }
+            if let Some(outside_voice) = profile.outside_voice.as_deref()
+                && outside_voice != "off"
+            {
+                eprintln!("outside voice: {outside_voice}");
+            }
+        }
+        Err(error) => eprintln!("warning: profile resolution failed: {error}"),
+    }
+    for line in xai_grok_shell::inspect::startup_resource_lines(cwd).await {
+        eprintln!("{line}");
+    }
+    eprintln!("folder: {} · context: 0% · cost: $0.0000", cwd.display());
+}
+
+pub fn emit_no_model_guidance() {
+    eprintln!(
+        "No model has usable credentials. Sign in with `gz login`, or supply an API key with `gz login --provider <id> --api-key-stdin`."
+    );
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ActionableStartupWarning {
     warning: StartupWarning,

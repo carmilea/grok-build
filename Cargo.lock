@@ -14351,6 +14351,7 @@ dependencies = [
  "dunce",
  "libc",
  "obfstr",
+ "portable-pty",
  "semver",
  "serde",
  "serde_json",

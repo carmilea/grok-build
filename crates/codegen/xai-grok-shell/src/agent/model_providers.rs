@@ -21,6 +21,10 @@ pub struct ModelProviderConfig {
     pub env_http_headers: IndexMap<String, String>,
     pub auth_provider: Option<String>,
     pub auth: Option<xai_grok_config_types::AuthProviderConfig>,
+    /// Provider id in the owner-only credential store. Never contains the key itself.
+    pub credential_provider: Option<String>,
+    /// Model selected by `gz login` for credential-aware primary fallback.
+    pub default_model: Option<String>,
     pub context_window: Option<u64>,
     pub context_windows: Option<Vec<NonZeroU64>>,
     /// Request-body cap of this endpoint; inherited by models that set none of their own.
@@ -193,6 +197,8 @@ impl ConfigModelOverride {
             env_http_headers,
             auth_provider,
             auth,
+            credential_provider: _,
+            default_model: _,
             context_window,
             context_windows,
             max_request_bytes,
@@ -257,6 +263,74 @@ mod tests {
     use crate::agent::config::{
         Config, resolve_credentials, resolve_model_list, sampling_config_for_model,
     };
+    #[test]
+    #[serial_test::serial]
+    fn stored_provider_key_resolves_after_env_and_drives_primary_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = dir.path().join("auth.json");
+        let auth_value = auth.to_str().unwrap();
+        let _env = crate::env::EnvVarGuard::set("GROK_AUTH_PATH", auth_value)
+            .and_set("OPENAI_API_KEY", "environment-key");
+        xai_grok_login::provider_api_key::store_provider_api_key(
+            dir.path(),
+            "openai",
+            "stored-key",
+        )
+        .unwrap();
+        let cfg = Config::new_from_toml_cfg(
+            &toml::from_str(
+                r#"
+                [roles]
+                primary = "unavailable"
+
+                [model_providers.openai]
+                base_url = "https://api.openai.com/v1"
+                credential_provider = "openai"
+                default_model = "gpt-test"
+                env_key = "OPENAI_API_KEY"
+                api_backend = "responses"
+
+                [model.gpt-test]
+                model = "gpt-test"
+                model_provider = "openai"
+                context_window = 200000
+
+                [model.unavailable]
+                model = "unavailable"
+                base_url = "https://unavailable.example/v1"
+                context_window = 200000
+                "#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let resolved = resolve_model_list(&cfg, None);
+        assert_eq!(
+            resolve_credentials(resolved.get("gpt-test").unwrap(), None)
+                .api_key
+                .as_deref(),
+            Some("environment-key")
+        );
+        assert_eq!(
+            cfg.resolve_profile()
+                .unwrap()
+                .roles
+                .get(&crate::agent::profile::ModelRole::Primary)
+                .unwrap()
+                .model,
+            "gpt-test"
+        );
+        drop(_env);
+        let _auth_only = crate::env::EnvVarGuard::set("GROK_AUTH_PATH", auth_value);
+        let resolved = resolve_model_list(&cfg, None);
+        assert_eq!(
+            resolve_credentials(resolved.get("gpt-test").unwrap(), None)
+                .api_key
+                .as_deref(),
+            Some("stored-key")
+        );
+    }
+
     #[test]
     fn provider_cache_and_effort_policy_reaches_sampling_config() {
         let raw_config: toml::Value = toml::from_str(

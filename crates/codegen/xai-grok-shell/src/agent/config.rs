@@ -465,6 +465,9 @@ pub struct CliConfig {
     pub use_leader: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show_tips: Option<bool>,
+    /// Suppress the informational session-start header; warnings still render.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quiet_startup: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1423,7 +1426,7 @@ impl Config {
     ) -> Result<super::profile::ResolvedProfile, super::profile::ProfileError> {
         use super::profile::{ProfileRuntimeOverrides, RoleAssignment, RolesConfig};
         #[cfg(feature = "config-aliases-removed")]
-        let roles: RolesConfig = self.roles.clone();
+        let mut roles: RolesConfig = self.roles.clone();
         #[cfg(not(feature = "config-aliases-removed"))]
         let mut roles: RolesConfig = self.roles.clone();
         let default_primary = crate::models::default_model();
@@ -1577,6 +1580,55 @@ impl Config {
         for (name, mode) in &self.modes {
             modes.insert(name.clone(), mode.clone());
         }
+        let mut credential_fallback = None;
+        if self.default_model_override.is_none() {
+            let requested = roles
+                .primary
+                .as_ref()
+                .and_then(RoleAssignment::model)
+                .unwrap_or(default_primary);
+            let models = resolve_model_list(self, None);
+            if !models.get(requested).is_some_and(|model| {
+                model.has_own_credentials()
+                    || (crate::util::is_xai_api_bearer_url(&model.info.base_url)
+                        && has_first_party_credentials())
+            }) {
+                for provider_id in xai_grok_login::provider_api_key::builtin_provider_ids()
+                    .iter()
+                    .copied()
+                    .chain(self.model_providers.keys().map(String::as_str))
+                {
+                    let Some(provider) = self.model_providers.get(provider_id) else {
+                        continue;
+                    };
+                    let has_key = provider
+                        .env_key
+                        .as_ref()
+                        .and_then(EnvKeys::resolve_value)
+                        .is_some()
+                        || xai_grok_login::provider_api_key::read_provider_api_key(
+                            &crate::util::grok_home::grok_home(),
+                            provider
+                                .credential_provider
+                                .as_deref()
+                                .unwrap_or(provider_id),
+                        )
+                        .is_some();
+                    if has_key && let Some(model) = provider.default_model.as_deref() {
+                        credential_fallback = Some(format!(
+                            "selected {model} because provider {provider_id} has credentials"
+                        ));
+                        roles.primary = Some(RoleAssignment::Inherit(model.to_owned()));
+                        tracing::info!(
+                            model,
+                            provider = provider_id,
+                            "primary model selected because its provider has credentials"
+                        );
+                        break;
+                    }
+                }
+            }
+        }
         let mut resolved = super::profile::ResolvedProfile::resolve(
             &roles,
             &self.behaviors,
@@ -1598,6 +1650,7 @@ impl Config {
                 compaction: None,
             },
         )?;
+        resolved.credential_fallback = credential_fallback;
         if resolved.behavior.is_none() {
             resolved.session_tree = self.session_tree;
         }
@@ -1657,6 +1710,22 @@ impl Config {
         let mut selected = self.clone();
         selected.default_mode = Some(mode.to_owned());
         selected.resolve_profile()
+    }
+
+    /// Whether startup can route the resolved primary model without interactive sign-in.
+    pub fn primary_has_usable_credentials(&self) -> bool {
+        let Ok(profile) = self.resolve_profile() else {
+            return false;
+        };
+        let Some(primary) = profile.roles.get(&super::profile::ModelRole::Primary) else {
+            return false;
+        };
+        let models = resolve_model_list(self, None);
+        models.get(&primary.model).is_some_and(|model| {
+            model.has_own_credentials()
+                || (crate::util::is_xai_api_bearer_url(&model.info.base_url)
+                    && has_first_party_credentials())
+        })
     }
 
     /// Reject invalid glob patterns in the model-filter lists at config load, so a typo fails loudly instead of silently changing availability.
@@ -3417,6 +3486,19 @@ pub(crate) fn resolve_model_list(
             .expect("configuration validation rejects invalid behavior selections");
         entry.info.behavior = Some(behavior.id.clone());
         entry.info.resolved_behavior = Some(behavior);
+        if entry.own_credential().is_none()
+            && let Some(provider) = model_override
+                .model_provider
+                .as_deref()
+                .and_then(|id| cfg.model_providers.get(id))
+            && let Some(credential_provider) = provider.credential_provider.as_deref()
+            && let Some(key) = xai_grok_login::provider_api_key::read_provider_api_key(
+                &crate::util::grok_home::grok_home(),
+                credential_provider,
+            )
+        {
+            entry.api_key = Some(key);
+        }
         let session_bearer_unsafe = !crate::util::is_xai_api_bearer_url(&entry.info.base_url)
             || entry
                 .api_base_url
@@ -4952,6 +5034,23 @@ pub(crate) struct ResolvedCredentials {
     pub auth_type: xai_chat_state::AuthType,
     pub auth_scheme: AuthScheme,
 }
+fn has_first_party_credentials() -> bool {
+    if crate::agent::auth_method::has_xai_api_key_env()
+        || xai_grok_login::read_api_key(&crate::util::grok_home::grok_home()).is_some()
+    {
+        return true;
+    }
+    xai_grok_login::read_auth_json(&xai_grok_login::auth_json_path(
+        &crate::util::grok_home::grok_home(),
+    ))
+    .ok()
+    .is_some_and(|store| {
+        store.values().any(|auth| {
+            auth.auth_mode != xai_grok_login::AuthMode::ApiKey && !xai_grok_login::is_expired(auth)
+        })
+    })
+}
+
 /// First usable BYOK credential: a non-empty (trimmed) api_key, else the first set, non-empty env_key value.
 /// Single source of truth for has_own_credentials, resolve_credentials, and the JWT-reload path.
 pub(crate) fn first_own_credential(

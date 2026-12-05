@@ -28,15 +28,27 @@ pub enum Command {
         #[arg(long, hide = true)]
         legacy: bool,
         /// Use Grokzilla OAuth via auth.x.ai.
-        #[arg(long = "oauth", alias = "oidc", conflicts_with_all = ["device_auth"])]
+        #[arg(long = "oauth", alias = "oidc", conflicts_with_all = ["device_auth", "provider"])]
         oauth: bool,
         /// Use device-code authentication for headless/remote environments.
         #[arg(
             long = "device-auth",
             visible_alias = "device-code",
-            conflicts_with_all = ["oauth"]
+            conflicts_with_all = ["oauth", "provider"]
         )]
         device_auth: bool,
+        /// Store an API key for this provider (xai, anthropic, openai, moonshot, gemini, deepseek, h2ogpte, or custom).
+        #[arg(long, value_name = "ID")]
+        provider: Option<String>,
+        /// Read the API key from standard input; never put the key in argv.
+        #[arg(long, requires = "provider")]
+        api_key_stdin: bool,
+        /// Default model for API-key login. Required for custom providers without a built-in default.
+        #[arg(long, requires = "provider")]
+        model: Option<String>,
+        /// Provider base URL. Required for custom providers; HTTPS except loopback testing.
+        #[arg(long, requires = "provider", value_name = "URL")]
+        base_url: Option<String>,
         /// Authenticate for remote development environments (hidden).
         /// Field is always present so match arms stay feature-unification-safe; clap registers `--devbox` only when that feature is enabled (`arg(skip)` otherwise → always false).
         #[arg(skip)]
@@ -742,6 +754,9 @@ pub struct PagerArgs {
     /// Enable client-side file writes.
     #[arg(long = "fs-write", hide = true)]
     pub fs_write: bool,
+    /// Disable every startup network call, including updates, settings, and model-catalog refresh.
+    #[arg(long, env = "GROK_OFFLINE", global = true, action = ArgAction::SetTrue)]
+    pub offline: bool,
     /// Disable automatic updates for this session.
     #[arg(long = "no-auto-update", hide = true)]
     pub no_auto_update: bool,
@@ -1245,6 +1260,34 @@ mod tests {
         let err = PagerArgs::try_parse_from(["grok", "--minimal", "--fullscreen"]).unwrap_err();
         assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
+    #[test]
+    fn provider_login_and_offline_flags_parse_without_key_arguments() {
+        let args = PagerArgs::try_parse_from([
+            "gz",
+            "--offline",
+            "login",
+            "--provider",
+            "anthropic",
+            "--api-key-stdin",
+        ])
+        .unwrap();
+        assert!(args.offline);
+        let Some(Command::Login {
+            provider,
+            api_key_stdin,
+            ..
+        }) = args.command
+        else {
+            panic!("expected login");
+        };
+        assert_eq!(provider.as_deref(), Some("anthropic"));
+        assert!(api_key_stdin);
+        assert!(
+            PagerArgs::try_parse_from(["gz", "login", "--api-key-stdin"]).is_err(),
+            "stdin key input requires an explicit provider"
+        );
+    }
+
     #[test]
     fn agent_plugin_dir_repeatable_and_canonicalized() {
         let tmp = tempfile::tempdir().unwrap();

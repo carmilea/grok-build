@@ -379,6 +379,63 @@ fn write_inspect(report: &InspectReport, json: bool, out: &mut impl Write) -> an
     }
 }
 
+/// Resource names for the session-start header, using the same discovery and trust gates as inspect.
+pub async fn startup_resource_lines(cwd: &Path) -> Vec<String> {
+    let report = build_report(cwd).await;
+    let instructions = report
+        .project_instructions
+        .iter()
+        .filter(|entry| !entry.disabled)
+        .map(|entry| entry.path.clone())
+        .collect::<Vec<_>>();
+    let skills = report
+        .skills
+        .iter()
+        .filter(|entry| !entry.disabled)
+        .map(|entry| entry.name.clone())
+        .collect::<Vec<_>>();
+    let hooks = report
+        .hooks
+        .iter()
+        .filter(|entry| !entry.disabled)
+        .map(|entry| format!("{}:{}", entry.event, entry.hook_type))
+        .collect::<Vec<_>>();
+    let plugins = report
+        .plugins
+        .iter()
+        .filter(|entry| entry.enabled)
+        .map(|entry| entry.name.clone())
+        .collect::<Vec<_>>();
+    let mcps = report
+        .mcp_servers
+        .iter()
+        .filter(|entry| !entry.disabled)
+        .map(|entry| entry.name.clone())
+        .collect::<Vec<_>>();
+    let agents = report
+        .agents
+        .iter()
+        .map(|entry| entry.name.clone())
+        .collect::<Vec<_>>();
+    [
+        ("instructions", instructions),
+        ("rules/skills", skills),
+        ("agents", agents),
+        ("hooks", hooks),
+        ("plugins", plugins),
+        ("MCP servers", mcps),
+    ]
+    .into_iter()
+    .map(|(label, entries)| {
+        if entries.is_empty() {
+            format!("{label}: none")
+        } else {
+            format!("{label}: {}", entries.join(", "))
+        }
+    })
+    .collect()
+}
+
 async fn build_report(cwd: &Path) -> InspectReport {
     let effective_config_result = crate::config::load_effective_config();
     let effective_config = effective_config_result

@@ -840,6 +840,11 @@ pub async fn run_single_turn(
     agent_config
         .resolve_profile()
         .map_err(|error| anyhow::anyhow!("invalid agent mode: {error}"))?;
+    if !agent_config.primary_has_usable_credentials() {
+        anyhow::bail!(
+            "No model has usable credentials. Sign in with `gz login`, or supply an API key with `gz login --provider <id> --api-key-stdin`."
+        );
+    }
     agent_config.resolve_runtime_fields(&xai_grok_shell::agent::config::RuntimeResolutionContext {
         raw_config: &raw_config,
         remote_settings: None,

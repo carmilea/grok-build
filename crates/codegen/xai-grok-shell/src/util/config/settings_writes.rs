@@ -266,6 +266,102 @@ pub async fn set_auto_light_theme(value: String) -> Result<()> {
     update_config(|cfg| cfg.ui.auto_light_theme = Some(value)).await
 }
 
+/// Persist non-secret provider/model metadata after an API-key login. The credential itself is
+/// accepted only by `xai_grok_login::provider_api_key::store_provider_api_key`.
+pub async fn persist_provider_login(
+    provider: String,
+    base_url: String,
+    model: String,
+    env_key: Option<String>,
+    api_backend: String,
+    auth_scheme: String,
+) -> Result<()> {
+    rewrite_user_config_locked("provider API-key login", move |path| {
+        write_provider_login(
+            path,
+            &provider,
+            &base_url,
+            &model,
+            env_key.as_deref(),
+            &api_backend,
+            &auth_scheme,
+            crate::util::config::persist::atomic_write_follow_bound,
+        )
+    })
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn write_provider_login(
+    path: &Path,
+    provider: &str,
+    base_url: &str,
+    model: &str,
+    env_key: Option<&str>,
+    api_backend: &str,
+    auth_scheme: &str,
+    write: impl FnOnce(&Path, &BoundDest, &str) -> std::io::Result<()>,
+) -> Result<()> {
+    rewrite_user_config_table(path, "provider API-key login", write, |root| {
+        let providers = root
+            .entry("model_providers".to_owned())
+            .or_insert_with(|| toml::Value::Table(toml::map::Map::new()))
+            .as_table_mut()
+            .context("[model_providers] must be a table")?;
+        let provider_table = providers
+            .entry(provider.to_owned())
+            .or_insert_with(|| toml::Value::Table(toml::map::Map::new()))
+            .as_table_mut()
+            .context("model provider entry must be a table")?;
+        provider_table.insert("base_url".into(), base_url.into());
+        provider_table.insert("credential_provider".into(), provider.into());
+        provider_table.insert("default_model".into(), model.into());
+        provider_table.insert("api_backend".into(), api_backend.into());
+        if let Some(env_key) = env_key {
+            provider_table.insert("env_key".into(), env_key.into());
+        }
+
+        let models = root
+            .entry("model".to_owned())
+            .or_insert_with(|| toml::Value::Table(toml::map::Map::new()))
+            .as_table_mut()
+            .context("[model] must be a table")?;
+        let model_table = models
+            .entry(model.to_owned())
+            .or_insert_with(|| toml::Value::Table(toml::map::Map::new()))
+            .as_table_mut()
+            .context("model entry must be a table")?;
+        model_table.insert("model".into(), model.into());
+        model_table.insert("model_family".into(), provider.into());
+        model_table.insert("model_provider".into(), provider.into());
+        model_table.insert("api_backend".into(), api_backend.into());
+        model_table.insert("auth_scheme".into(), auth_scheme.into());
+        model_table
+            .entry("context_window")
+            .or_insert_with(|| toml::Value::Integer(200_000));
+
+        let has_primary = root
+            .get("roles")
+            .and_then(toml::Value::as_table)
+            .and_then(|roles| roles.get("primary"))
+            .is_some();
+        let has_legacy_default = root
+            .get("models")
+            .and_then(toml::Value::as_table)
+            .and_then(|models| models.get("default"))
+            .is_some();
+        if !has_primary && !has_legacy_default {
+            let roles = root
+                .entry("roles".to_owned())
+                .or_insert_with(|| toml::Value::Table(toml::map::Map::new()))
+                .as_table_mut()
+                .context("[roles] must be a table")?;
+            roles.insert("primary".into(), model.into());
+        }
+        Ok(())
+    })
+}
+
 /// Maximum length (in bytes) accepted by [`set_default_model`].
 /// It defends against callers bypassing catalog validation.
 pub const MAX_DEFAULT_MODEL_LEN: usize = 256;
@@ -570,4 +666,47 @@ pub async fn set_show_tips(value: bool) -> Result<()> {
 /// Restart-required: auto-update check fires once on startup.
 pub async fn set_auto_update(value: bool) -> Result<()> {
     update_config(|cfg| cfg.cli.auto_update = Some(value)).await
+}
+
+#[cfg(test)]
+mod provider_login_tests {
+    use super::write_provider_login;
+
+    #[test]
+    fn provider_login_writes_only_metadata_and_preserves_existing_primary() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[roles]\nprimary = \"existing-model\"\n").unwrap();
+        write_provider_login(
+            &path,
+            "openai",
+            "https://api.openai.com/v1",
+            "gpt-test",
+            Some("OPENAI_API_KEY"),
+            "responses",
+            "bearer",
+            |path, _, contents| std::fs::write(path, contents),
+        )
+        .unwrap();
+        let document: toml::Value =
+            toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            document["roles"]["primary"].as_str(),
+            Some("existing-model")
+        );
+        assert_eq!(
+            document["model_providers"]["openai"]["credential_provider"].as_str(),
+            Some("openai")
+        );
+        assert_eq!(
+            document["model"]["gpt-test"]["model_provider"].as_str(),
+            Some("openai")
+        );
+        assert!(
+            document["model_providers"]["openai"]
+                .get("api_key")
+                .is_none()
+        );
+        assert!(document["model"]["gpt-test"].get("api_key").is_none());
+    }
 }

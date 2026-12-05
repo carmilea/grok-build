@@ -1262,8 +1262,8 @@ async fn run_agent_command(
         None,
         Some(grok_com_config.clone()),
     );
-    let had_prefetch =
-        xai_grok_shell::agent::remote_config::settings_get::is_eligible(&settings_query);
+    let had_prefetch = !xai_grok_shell::util::config::offline_enabled()
+        && xai_grok_shell::agent::remote_config::settings_get::is_eligible(&settings_query);
     if had_prefetch {
         xai_grok_shell::agent::remote_config::settings_get::warm_startup_settings(
             settings_query.clone(),
@@ -1752,6 +1752,10 @@ fn configure_process_env(mut args: PagerArgs) -> Result<PagerArgs> {
     flag_dashboard_at_startup_if_requested(&mut args)?;
     let args = args.apply_cwd()?;
     unsafe {
+        if args.offline {
+            std::env::set_var("GROK_OFFLINE", "1");
+            std::env::set_var("OTEL_SDK_DISABLED", "true");
+        }
         if let Some(mode) = args.compaction_mode.as_deref() {
             std::env::set_var("GROK_COMPACTION_MODE", mode);
         }
@@ -2086,7 +2090,7 @@ fn main() {
         client: "grok-pager",
         client_version: PAGER_CLIENT_VERSION,
         release: env!("VERSION_WITH_COMMIT"),
-        disabled: xai_grok_shell::agent::config::is_error_reporting_disabled_sync(),
+        disabled: args.offline || xai_grok_shell::agent::config::is_error_reporting_disabled_sync(),
     });
     xai_grok_pager::docs::extract_user_guide_docs(&xai_grok_shell::util::grok_home::grok_home());
     xai_crash_handler::install_terminal_restore_only();
@@ -2178,7 +2182,9 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
             }
         }
     }
-    if command_needs_pre_sandbox_policy_heal(args.command.as_ref()) {
+    if !xai_grok_shell::util::config::offline_enabled()
+        && command_needs_pre_sandbox_policy_heal(args.command.as_ref())
+    {
         match xai_grok_shell::config::load_agent_config_disk_only() {
             Ok(agent_cfg) => {
                 let auth_manager =
@@ -2390,8 +2396,23 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
                 legacy: _,
                 oauth,
                 device_auth,
+                provider,
+                api_key_stdin,
+                model,
+                base_url,
                 devbox,
             } => {
+                if let Some(provider) = provider {
+                    return xai_grok_pager::api_key_login::run(
+                        xai_grok_pager::api_key_login::ProviderLoginOptions {
+                            provider,
+                            base_url,
+                            model,
+                            api_key_stdin,
+                        },
+                    )
+                    .await;
+                }
                 init_tracing_simple("cli");
                 let _otel_guard = xai_grok_telemetry::otel_layer::otel_guard();
                 let config = xai_grok_shell::config::load_agent_config_disk_only()
@@ -2633,6 +2654,7 @@ fn should_check_for_updates(no_auto_update_flag: bool) -> bool {
 }
 fn is_opted_out_of_updates(no_auto_update_flag: bool) -> bool {
     no_auto_update_flag
+        || xai_grok_shell::util::config::offline_enabled()
         || std::env::var_os("GROK_DISABLE_AUTOUPDATER")
             .is_some_and(|v| env_flag_enabled(&v.to_string_lossy()))
 }

@@ -52,10 +52,24 @@ fn compose_turn_transient_retry(
     .value
 }
 
+/// Process-wide startup network gate. The CLI normalizes `--offline` to this variable so
+/// directly spawned agents and leaders observe the same decision.
+pub fn offline_enabled() -> bool {
+    std::env::var("GROK_OFFLINE").ok().is_some_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+}
+
 /// Whether model-catalog (`/v1/models`) and remote-settings (`/v1/settings`) fetches from xAI backends are allowed. That includes the deployment-config sync bundled into the startup prefetch.
 /// The background managed-config sync has its own `[features] managed_config` gate. Precedence: requirements (MDM > system > user) > managed (`managed_config.toml` > system managed) > user `config.toml` > default (true).
 /// This is an egress gate, so an overlay cannot re-enable a user's or a deployment's "never fetch" decision. Callable before an `AgentConfig` exists (startup prefetch runs pre-agent).
 pub fn resolve_remote_fetch_enabled() -> bool {
+    if offline_enabled() {
+        return false;
+    }
     // REMOTE FETCH HARD-DISABLED (local fork patch).
     //
     // The startup prefetch (GET /v1/settings to cli-chat-proxy) is an

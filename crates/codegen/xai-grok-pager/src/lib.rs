@@ -12,6 +12,7 @@
 pub mod acp;
 pub mod actions;
 pub mod agent_runtime;
+pub mod api_key_login;
 pub mod app;
 pub mod best_effort_stderr;
 pub mod client_identity;
