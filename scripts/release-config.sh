@@ -2,7 +2,12 @@
 # Load the authoritative release locations for packaging and CI callers.
 set -eu
 
-RELEASE_CONFIG_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+if [ -n "${BASH_SOURCE:-}" ]; then
+  release_config_source=$BASH_SOURCE
+else
+  release_config_source=$0
+fi
+RELEASE_CONFIG_DIR=$(CDPATH='' cd -- "$(dirname -- "$release_config_source")/.." && pwd)
 # shellcheck source=/dev/null
 . "$RELEASE_CONFIG_DIR/packaging/release.env"
 

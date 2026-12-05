@@ -51,7 +51,11 @@ grep -q 'SHA256SUMS.minisig' .github/workflows/release.yml
 grep -q 'env!("GROKZILLA_RELEASES_API")' \
   crates/codegen/xai-grok-update/src/auto_update.rs
 
+[ "$GROKZILLA_REPOSITORY" = "carmilea/grokzilla" ]
+bash -c '. ./scripts/release-config.sh; [ "$GROKZILLA_REPOSITORY" = "carmilea/grokzilla" ]'
+
 [ "$(./scripts/release-version.sh fork-1.1.0)" = 1.1.0 ]
+
 [ "$(./scripts/release-version.sh fork-1.2.0-aliases-removed)" = 1.2.0 ]
 [ "$(./scripts/release-version.sh --features fork-1.2.0-aliases-removed)" = \
   '--features config-aliases-removed' ]
