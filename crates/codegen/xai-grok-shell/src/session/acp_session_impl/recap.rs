@@ -333,7 +333,14 @@ impl SessionActor {
         // Advance the watermark only on success or suppress (not on failure, empty, or cancel) so auto can retry later for this turn
         let clear_in_flight = || self.recap_in_flight.set(false);
 
-        let settings = crate::util::config::resolve_session_recap_settings_from_disk();
+        let session_model = self
+            .chat_state_handle
+            .get_sampling_config()
+            .await
+            .map(|config| config.model)
+            .unwrap_or_default();
+        let settings =
+            crate::util::config::resolve_session_recap_settings_for_session(&session_model);
         let Some(transcript) = session_recap::recap_transcript(
             &conversation,
             settings.user_message_max_chars,

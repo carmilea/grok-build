@@ -294,3 +294,137 @@ fn behavior_overrides_session_tree_mode() {
         crate::agent::profile::SessionTreeMode::Off
     );
 }
+
+#[test]
+fn all_stage_one_legacy_role_aliases_resolve() {
+    let raw: toml::Value = toml::from_str(
+        r#"
+        [models]
+        default = "legacy-primary"
+        default_reasoning_effort = "high"
+        prompt_suggestion = "legacy-prompt"
+
+        [turn_summary]
+        model = "legacy-turn"
+        reasoning_effort = "medium"
+
+        [session_recap]
+        model = "legacy-recap"
+        reasoning_effort = "low"
+
+        [subagents.models]
+        explore = "legacy-explore"
+
+        [ui]
+        fork_secondary_model = "legacy-fork"
+
+        [goal]
+        planner_model = { model = "legacy-planner", agent_type = "planner-agent" }
+        strategist_model = { model = "legacy-strategist", agent_type = "strategist-agent" }
+        skeptic_models = [{ model = "legacy-skeptic", agent_type = "skeptic-agent" }]
+
+        [auto_mode]
+        classifier_model = "legacy-classifier"
+        reasoning_effort = "minimal"
+
+        [compaction.memory_flush]
+        flush_model = "legacy-memory"
+        "#,
+    )
+    .unwrap();
+    let config = Config::new_from_toml_cfg(&raw).unwrap();
+    let resolved = config.resolve_profile().unwrap();
+    assert_eq!(resolved.role(ModelRole::Primary).model, "legacy-primary");
+    assert_eq!(
+        resolved.role(ModelRole::Primary).effort,
+        Some(ReasoningEffort::High)
+    );
+    assert_eq!(resolved.role(ModelRole::TurnSummary).model, "legacy-turn");
+    assert_eq!(resolved.role(ModelRole::SessionRecap).model, "legacy-recap");
+    assert_eq!(
+        resolved.role(ModelRole::PromptSuggestion).model,
+        "legacy-prompt"
+    );
+    assert_eq!(resolved.role(ModelRole::ForkSecondary).model, "legacy-fork");
+    assert_eq!(resolved.role(ModelRole::Planner).model, "legacy-planner");
+    assert_eq!(
+        resolved.role(ModelRole::Strategist).model,
+        "legacy-strategist"
+    );
+    assert_eq!(
+        resolved.role(ModelRole::Classifier).model,
+        "legacy-classifier"
+    );
+    assert_eq!(resolved.role(ModelRole::Memory).model, "legacy-memory");
+    assert_eq!(
+        resolved.role(ModelRole::Classifier).effort,
+        Some(ReasoningEffort::Minimal)
+    );
+    assert_eq!(config.roles.agents.get("explore"), None);
+    assert_eq!(
+        config.subagents.models.get("explore").map(String::as_str),
+        Some("legacy-explore")
+    );
+}
+
+#[test]
+fn canonical_roles_win_and_each_conflict_warns_once_per_load() {
+    let raw: toml::Value = toml::from_str(
+        r#"
+        [models]
+        default = "legacy-primary"
+        session_summary = "legacy-summary"
+        [roles]
+        primary = "canonical-primary"
+        summaries = "canonical-summary"
+        "#,
+    )
+    .unwrap();
+    let config = Config::new_from_toml_cfg(&raw).unwrap();
+    let resolved = config.resolve_profile().unwrap();
+    assert_eq!(resolved.role(ModelRole::Primary).model, "canonical-primary");
+    assert_eq!(
+        resolved.role(ModelRole::TurnSummary).model,
+        "canonical-summary"
+    );
+    let conflicts: Vec<_> = config
+        .config_warnings
+        .iter()
+        .filter(|warning| {
+            warning.kind == super::config_model_override_parse::ConfigWarningKind::DuplicateAlias
+        })
+        .collect();
+    assert_eq!(conflicts.len(), 2);
+}
+
+#[test]
+fn canonical_model_keeps_unconflicted_legacy_effort() {
+    let raw: toml::Value = toml::from_str(
+        "[compaction]\nmodel = \"legacy\"\neffort = \"low\"\n[roles]\ncompaction = \"canonical\"\n",
+    )
+    .unwrap();
+    let config = Config::new_from_toml_cfg(&raw).unwrap();
+    let role = config
+        .resolve_profile()
+        .unwrap()
+        .role(ModelRole::Compaction)
+        .clone();
+    assert_eq!(role.model, "canonical");
+    assert_eq!(role.effort, Some(ReasoningEffort::Low));
+}
+
+#[test]
+fn detailed_inherit_keeps_session_primary_and_role_effort() {
+    let raw: toml::Value =
+        toml::from_str("[roles]\nclassifier = { model = \"inherit\", effort = \"high\" }\n")
+            .unwrap();
+    let mut config = Config::new_from_toml_cfg(&raw).unwrap();
+    config.default_model_override = Some("live-primary".to_owned());
+    let resolved = config.resolve_profile().unwrap();
+    assert_eq!(resolved.role(ModelRole::Classifier).model, "live-primary");
+    assert!(resolved.role(ModelRole::Classifier).inherited_primary);
+    assert_eq!(
+        resolved.role(ModelRole::Classifier).effort,
+        Some(ReasoningEffort::High)
+    );
+}

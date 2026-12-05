@@ -288,6 +288,7 @@ pub(crate) struct SubagentSpawnContext {
     pub available_models: indexmap::IndexMap<String, crate::agent::config::ModelEntry>,
     /// Per-subagent model ID overrides from config.toml `[subagents.models]`.
     pub subagent_model_overrides: std::collections::HashMap<String, String>,
+    pub subagent_default_model: Option<String>,
     /// Per-subagent enable/disable toggles from config.toml `[subagents.toggle]`.
     /// Omitted agents default to enabled (`true`).
     pub subagent_toggle: std::collections::HashMap<String, bool>,
@@ -653,6 +654,15 @@ async fn resolve_subagent_sampling_config(
             model_id,
             "agent_definition",
             "Agent definition model references unknown model, falling through to inherit",
+        )
+    {
+        return resolved;
+    }
+    if let Some(model_id) = ctx.subagent_default_model.as_deref()
+        && let Some(resolved) = try_pin(
+            model_id,
+            "subagent_role",
+            "Subagent role model references unknown model, falling through to inherit",
         )
     {
         return resolved;

@@ -281,6 +281,53 @@ pub async fn set_default_model(value: String) -> Result<()> {
     .await
 }
 
+/// Persist a canonical `[roles]` model assignment. `"inherit"` explicitly selects the primary model.
+pub async fn set_model_role(role: crate::agent::profile::ModelRole, value: String) -> Result<()> {
+    if role == crate::agent::profile::ModelRole::Primary {
+        return set_default_model(value).await;
+    }
+    if value.len() > MAX_DEFAULT_MODEL_LEN || (value != "inherit" && value.trim().is_empty()) {
+        anyhow::bail!("invalid model role assignment");
+    }
+    rewrite_user_config_locked("model role", move |path| {
+        write_model_role(
+            path,
+            role,
+            value,
+            crate::util::config::persist::atomic_write_follow_bound,
+        )
+    })
+    .await
+}
+
+pub(super) fn write_model_role(
+    path: &Path,
+    role: crate::agent::profile::ModelRole,
+    value: String,
+    write: impl FnOnce(&Path, &BoundDest, &str) -> std::io::Result<()>,
+) -> Result<()> {
+    let key = role
+        .setting_key()
+        .and_then(|path| path.strip_prefix("roles."))
+        .map(str::to_owned)
+        .context("role is not individually configurable")?;
+    rewrite_user_config_table(path, "model role", write, |root| {
+        let roles = root
+            .entry("roles".to_owned())
+            .or_insert_with(|| toml::Value::Table(toml::map::Map::new()))
+            .as_table_mut()
+            .with_context(|| format!("{} [roles] must be a table", path.display()))?;
+        if value != "inherit"
+            && let Some(existing) = roles.get_mut(&key).and_then(toml::Value::as_table_mut)
+        {
+            existing.insert("model".to_owned(), toml::Value::String(value));
+        } else {
+            roles.insert(key, toml::Value::String(value));
+        }
+        Ok(())
+    })
+}
+
 /// Persist `[privacy].privacy_banner_acked` (RFC 3339 UTC dismiss time).
 pub async fn set_privacy_banner_acked(acked_at_rfc3339: String) -> Result<()> {
     update_config(|cfg| {

@@ -121,19 +121,35 @@ fn merge_turn_summary_config(
 
 /// Overlay-free local config merged over the cached remote config, read at call time.
 pub(crate) fn resolve_turn_summary_settings_from_disk() -> TurnSummarySettings {
-    let config = match crate::config::ConfigLayers::load() {
-        Ok(layers) => {
-            turn_summary_config_from_toml(Some(&layers.effective_config_base_without_overlay()))
-                .unwrap_or_default()
-        }
-        Err(_) => TurnSummaryConfig::default(),
-    };
+    resolve_turn_summary_settings_for_session("")
+}
+
+pub(crate) fn resolve_turn_summary_settings_for_session(
+    session_model: &str,
+) -> TurnSummarySettings {
+    let raw = crate::config::ConfigLayers::load()
+        .ok()
+        .map(|layers| layers.effective_config_base_without_overlay().clone());
+    let config = raw
+        .as_ref()
+        .and_then(|raw| turn_summary_config_from_toml(Some(raw)))
+        .unwrap_or_default();
     let remote = REMOTE_TURN_SUMMARY_CONFIG
         .read()
         .ok()
         .and_then(|g| g.clone())
         .unwrap_or_default();
-    merge_turn_summary_config(config, remote).settings()
+    let mut settings = merge_turn_summary_config(config, remote).settings();
+    if let Some(raw) = raw.as_ref() {
+        crate::agent::profile::apply_role_to_legacy_settings(
+            raw,
+            crate::agent::profile::ModelRole::TurnSummary,
+            session_model,
+            &mut settings.model,
+            &mut settings.reasoning_effort,
+        );
+    }
+    settings
 }
 
 #[cfg(test)]

@@ -135,19 +135,35 @@ fn merge_session_recap_config(
 
 /// Overlay-free local config merged over the cached remote config, read at call time.
 pub(crate) fn resolve_session_recap_settings_from_disk() -> SessionRecapSettings {
-    let config = match crate::config::ConfigLayers::load() {
-        Ok(layers) => {
-            session_recap_config_from_toml(Some(&layers.effective_config_base_without_overlay()))
-                .unwrap_or_default()
-        }
-        Err(_) => SessionRecapConfig::default(),
-    };
+    resolve_session_recap_settings_for_session("")
+}
+
+pub(crate) fn resolve_session_recap_settings_for_session(
+    session_model: &str,
+) -> SessionRecapSettings {
+    let raw = crate::config::ConfigLayers::load()
+        .ok()
+        .map(|layers| layers.effective_config_base_without_overlay().clone());
+    let config = raw
+        .as_ref()
+        .and_then(|raw| session_recap_config_from_toml(Some(raw)))
+        .unwrap_or_default();
     let remote = REMOTE_SESSION_RECAP_CONFIG
         .read()
         .ok()
         .and_then(|g| g.clone())
         .unwrap_or_default();
-    merge_session_recap_config(config, remote).settings()
+    let mut settings = merge_session_recap_config(config, remote).settings();
+    if let Some(raw) = raw.as_ref() {
+        crate::agent::profile::apply_role_to_legacy_settings(
+            raw,
+            crate::agent::profile::ModelRole::SessionRecap,
+            session_model,
+            &mut settings.model,
+            &mut settings.reasoning_effort,
+        );
+    }
+    settings
 }
 
 #[cfg(test)]

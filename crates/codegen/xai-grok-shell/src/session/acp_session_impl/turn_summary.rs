@@ -55,7 +55,14 @@ impl SessionActor {
     async fn generate_turn_summary(&self, prompt_id: &str, generation: u64) {
         use crate::session::helpers::turn_summary;
 
-        let settings = crate::util::config::resolve_turn_summary_settings_from_disk();
+        let session_model = self
+            .chat_state_handle
+            .get_sampling_config()
+            .await
+            .map(|config| config.model)
+            .unwrap_or_default();
+        let settings =
+            crate::util::config::resolve_turn_summary_settings_for_session(&session_model);
         let Some((user_text, reply)) = turn_summary::last_turn(
             &self.chat_state_handle.get_conversation().await,
             settings.user_message_max_chars,

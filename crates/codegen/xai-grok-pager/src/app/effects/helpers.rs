@@ -1416,6 +1416,18 @@ pub(crate) async fn persist_setting(
                 .await
                 .map_err(|e| e.to_string())
         }
+        other
+            if xai_grok_shell::agent::profile::ModelRole::from_setting_key(other).is_some() =>
+        {
+            let SettingValue::String(s) = value else {
+                return Err(kind_mismatch(other, "String", &value));
+            };
+            let role = xai_grok_shell::agent::profile::ModelRole::from_setting_key(other)
+                .expect("matched role key");
+            xai_grok_shell::util::config::set_model_role(role, s)
+                .await
+                .map_err(|e| e.to_string())
+        }
         other => Err(format!("unknown setting key for persist: `{other}`")),
     }
 }

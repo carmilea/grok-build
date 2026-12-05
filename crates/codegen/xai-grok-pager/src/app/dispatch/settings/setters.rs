@@ -1822,6 +1822,44 @@ pub(in crate::app::dispatch) fn set_default_model(
     effects
 }
 
+pub(in crate::app::dispatch) fn set_model_role(
+    app: &mut AppView,
+    role: xai_grok_shell::agent::profile::ModelRole,
+    model: Option<acp::ModelId>,
+) -> Vec<Effect> {
+    if let Some(id) = model.as_ref() {
+        let known = match app.active_view {
+            ActiveView::Agent(aid) => app
+                .agents
+                .get(&aid)
+                .is_some_and(|agent| agent.session.models.available.contains_key(id)),
+            _ => false,
+        };
+        if !known {
+            app.show_toast("Model role unchanged: model is not in the active catalog");
+            return vec![];
+        }
+    }
+    let key = role
+        .setting_key()
+        .expect("all model roles have setting keys");
+    let rollback = crate::app::dispatch::settings::ui::build_pager_snapshot(app)
+        .roles
+        .get(role)
+        .and_then(xai_grok_shell::agent::profile::RoleAssignment::model)
+        .unwrap_or("inherit")
+        .to_owned();
+    let value = model
+        .map(|id| id.0.to_string())
+        .unwrap_or_else(|| "inherit".to_owned());
+    app.show_toast(format!("✓ {}: {value}", role.setting_key().unwrap_or("model role")).as_str());
+    vec![Effect::PersistSetting {
+        key,
+        value: crate::settings::SettingValue::String(value),
+        rollback_value: crate::settings::SettingValue::String(rollback),
+    }]
+}
+
 /// Clear the default model override.
 /// Persists `[models].default = None`; does NOT mutate the active session's current model.
 pub(in crate::app::dispatch) fn clear_default_model(app: &mut AppView) -> Vec<Effect> {

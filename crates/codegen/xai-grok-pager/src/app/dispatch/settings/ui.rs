@@ -81,6 +81,8 @@ pub(crate) fn refresh_open_settings_modals(app: &mut AppView) {
                     .iter()
                     .map(|(id, info)| (info.name.clone(), id.clone()))
                     .collect(),
+                model_capabilities: model_capabilities(&agent.session.models),
+                roles: configured_roles(),
                 coding_data_sharing_opt_out: coding_data_sharing_opt_out_from_app,
                 coding_data_sharing_lock: coding_data_sharing_lock_from_app,
                 // Prefer optimistic pending over confirmed active.
@@ -236,6 +238,8 @@ pub(in crate::app::dispatch) fn dispatch_open_settings(
             .iter()
             .map(|(id, info)| (info.name.clone(), id.clone()))
             .collect(),
+        model_capabilities: model_capabilities(&agent.session.models),
+        roles: configured_roles(),
         coding_data_sharing_opt_out: coding_data_sharing_opt_out_from_app,
         coding_data_sharing_lock: coding_data_sharing_lock_from_app,
         // Prefer optimistic pending over confirmed active.
@@ -619,13 +623,50 @@ fn agent_available_models(app: &AppView) -> Vec<(String, acp::ModelId)> {
     Vec::new()
 }
 
+pub(crate) fn configured_roles() -> xai_grok_shell::agent::profile::RolesConfig {
+    xai_grok_shell::config::load_effective_config()
+        .ok()
+        .and_then(|raw| xai_grok_shell::agent::config::Config::new_from_toml_cfg(&raw).ok())
+        .map(|config| config.roles)
+        .unwrap_or_default()
+}
+
+pub(crate) fn model_capabilities(
+    models: &crate::acp::model_state::ModelState,
+) -> std::collections::HashMap<
+    agent_client_protocol::ModelId,
+    xai_grok_shell::agent::profile::ModelCapabilities,
+> {
+    models
+        .available
+        .iter()
+        .map(|(id, info)| {
+            (
+                id.clone(),
+                xai_grok_shell::agent::profile::ModelCapabilities::from_meta(info.meta.as_ref()),
+            )
+        })
+        .collect()
+}
+
 pub(crate) fn build_pager_snapshot(app: &AppView) -> crate::settings::PagerLocalSnapshot {
+    let roles = configured_roles();
+    let model_capabilities = match app.active_view {
+        ActiveView::Agent(aid) => app
+            .agents
+            .get(&aid)
+            .map(|agent| model_capabilities(&agent.session.models))
+            .unwrap_or_default(),
+        _ => std::collections::HashMap::new(),
+    };
     crate::settings::PagerLocalSnapshot {
         multiline_mode: agent_multiline_mode(app),
         yolo_mode: agent_yolo_mode(app),
         auto_mode: agent_auto_mode(app),
         current_model_name: agent_current_model_name(app),
         available_models: agent_available_models(app),
+        model_capabilities,
+        roles,
         coding_data_sharing_opt_out: app.coding_data_retention_opt_out,
         coding_data_sharing_lock: app.coding_data_sharing_lock(),
         plan_mode_active: agent_plan_mode(app),
@@ -809,6 +850,16 @@ pub(in crate::app::dispatch) fn action_for_reset(
             }
         }
 
+        (key, SettingValue::String(value))
+            if xai_grok_shell::agent::profile::ModelRole::from_setting_key(key).is_some()
+                && value == "inherit" =>
+        {
+            Some(Action::SetModelRole {
+                role: xai_grok_shell::agent::profile::ModelRole::from_setting_key(key)
+                    .expect("matched role key"),
+                model: None,
+            })
+        }
         _ => None,
     }
 }
@@ -1100,6 +1151,12 @@ pub(in crate::app::dispatch) fn apply_setting_rollback(
                 s.clone()
             };
             set_fork_secondary_model_inner(app, restored);
+        }
+
+        (key, SettingValue::String(_))
+            if xai_grok_shell::agent::profile::ModelRole::from_setting_key(key).is_some() =>
+        {
+            // Role writes have no optimistic in-memory mirror to restore.
         }
 
         _ => {

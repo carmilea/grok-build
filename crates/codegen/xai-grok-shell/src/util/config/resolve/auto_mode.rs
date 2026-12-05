@@ -175,16 +175,31 @@ fn merge_auto_mode_config(
 
 /// Full Auto-mode config for the classifier-wiring read (overlay-free).
 pub(crate) fn resolve_auto_mode_config_from_disk() -> crate::agent::config::AutoModeConfig {
-    let config = match crate::config::ConfigLayers::load() {
-        Ok(layers) => auto_mode_config_overlay_free(&layers),
-        Err(_) => crate::agent::config::AutoModeConfig::default(),
-    };
+    let raw = crate::config::ConfigLayers::load()
+        .ok()
+        .map(|layers| layers.effective_config_base_without_overlay().clone());
+    let config = raw
+        .as_ref()
+        .and_then(|raw| auto_mode_config_from_toml(Some(raw)))
+        .unwrap_or_default();
     let remote = REMOTE_AUTO_MODE_CONFIG
         .read()
         .ok()
         .and_then(|g| g.clone())
         .unwrap_or_default();
-    merge_auto_mode_config(config, remote)
+    let mut merged = merge_auto_mode_config(config, remote);
+    if let Some(raw) = raw.as_ref()
+        && let Ok(config) = crate::agent::config::Config::new_from_toml_cfg(raw)
+        && config.roles.classifier.is_some()
+        && let Ok(profile) = config.resolve_profile()
+    {
+        let role = profile.role(crate::agent::profile::ModelRole::Classifier);
+        merged.classifier_model = (!role.inherited_primary).then_some(role.model.clone());
+        if role.effort.is_some() {
+            merged.reasoning_effort = role.effort;
+        }
+    }
+    merged
 }
 
 pub(crate) fn auto_mode_classify_timeout(

@@ -960,6 +960,9 @@ pub struct Config {
     /// Set alongside `subagents_enabled` from `SubagentsConfig::resolve()`.
     #[serde(skip)]
     pub subagent_model_overrides: std::collections::HashMap<String, String>,
+    /// Default model for subagents without a per-agent or definition pin.
+    #[serde(skip)]
+    pub subagent_default_model: Option<String>,
     /// Per-subagent enable/disable toggles from `[subagents.toggle]` in config.toml.
     /// Keys are agent names, values are booleans. Omitted agents default to enabled.
     #[serde(skip)]
@@ -1250,6 +1253,7 @@ impl Default for Config {
             media_gen_batch_limits: xai_grok_tools::media_gen_limits::MediaGenBatchLimits::default(
             ),
             subagent_model_overrides: std::collections::HashMap::new(),
+            subagent_default_model: None,
             subagent_toggle: std::collections::HashMap::new(),
             subagent_roles: std::collections::HashMap::new(),
             subagent_personas: std::collections::HashMap::new(),
@@ -1419,49 +1423,91 @@ impl Config {
     ) -> Result<super::profile::ResolvedProfile, super::profile::ProfileError> {
         use super::profile::{ProfileRuntimeOverrides, RoleAssignment, RolesConfig};
         #[cfg(feature = "config-aliases-removed")]
-        let roles = self.roles.clone();
+        let roles: RolesConfig = self.roles.clone();
         #[cfg(not(feature = "config-aliases-removed"))]
-        let roles = {
-            let mut roles: RolesConfig = self.roles.clone();
-            if roles.primary.is_none() {
-                let effort = self.models.default_reasoning_effort;
-                roles.primary = match (self.models.default.clone(), effort) {
-                    (Some(model), Some(effort)) => Some(RoleAssignment::Detailed {
-                        model,
-                        effort: Some(effort),
-                        agent_type: None,
-                    }),
-                    (Some(model), None) => Some(RoleAssignment::Inherit(model)),
-                    (None, Some(effort)) => Some(RoleAssignment::Detailed {
-                        model: "inherit".to_owned(),
-                        effort: Some(effort),
-                        agent_type: None,
-                    }),
-                    (None, None) => None,
-                };
+        let mut roles: RolesConfig = self.roles.clone();
+        let default_primary = crate::models::default_model();
+        #[cfg(not(feature = "config-aliases-removed"))]
+        {
+            let primary_model = roles
+                .primary
+                .as_ref()
+                .and_then(RoleAssignment::model)
+                .map(str::to_owned)
+                .or_else(|| self.models.default.clone());
+            let primary_effort = roles
+                .primary
+                .as_ref()
+                .and_then(RoleAssignment::effort)
+                .or(self.models.default_reasoning_effort);
+            if primary_model.is_some() || primary_effort.is_some() {
+                roles.primary = Some(RoleAssignment::Detailed {
+                    model: primary_model.unwrap_or_else(|| default_primary.to_owned()),
+                    effort: primary_effort,
+                    agent_type: roles
+                        .primary
+                        .as_ref()
+                        .and_then(RoleAssignment::agent_type)
+                        .map(str::to_owned),
+                });
             }
-            if roles.compaction.is_none() {
-                let effort = self
-                    .compaction
-                    .effort
-                    .as_deref()
-                    .and_then(xai_grok_sampling_types::parse_canonical_effort_token);
-                if self.compaction.model.is_some() || effort.is_some() {
-                    roles.compaction = Some(RoleAssignment::Detailed {
-                        model: self
-                            .compaction
-                            .model
-                            .clone()
-                            .unwrap_or_else(|| "inherit".to_owned()),
-                        effort,
-                        agent_type: None,
-                    });
-                }
+            let legacy_compaction_effort = self
+                .compaction
+                .effort
+                .as_deref()
+                .and_then(xai_grok_sampling_types::parse_canonical_effort_token);
+            roles.compaction = roles
+                .compaction
+                .take()
+                .map(|assignment| assignment.with_legacy_effort(legacy_compaction_effort));
+            if roles.compaction.is_none()
+                && let Some(model) = self.compaction.model.clone()
+            {
+                roles.compaction = Some(RoleAssignment::Detailed {
+                    model,
+                    effort: legacy_compaction_effort,
+                    agent_type: None,
+                });
             }
             if roles.summaries.is_none() {
                 roles.summaries = self
                     .models
                     .session_summary
+                    .clone()
+                    .map(RoleAssignment::Inherit);
+            }
+            roles.turn_summary = roles.turn_summary.take().map(|assignment| {
+                assignment.with_legacy_effort(self.turn_summary.reasoning_effort)
+            });
+            if roles.turn_summary.is_none() {
+                roles.turn_summary =
+                    self.turn_summary
+                        .model
+                        .clone()
+                        .map(|model| RoleAssignment::Detailed {
+                            model,
+                            effort: self.turn_summary.reasoning_effort,
+                            agent_type: None,
+                        });
+            }
+            roles.session_recap = roles.session_recap.take().map(|assignment| {
+                assignment.with_legacy_effort(self.session_recap.reasoning_effort)
+            });
+            if roles.session_recap.is_none() {
+                roles.session_recap =
+                    self.session_recap
+                        .model
+                        .clone()
+                        .map(|model| RoleAssignment::Detailed {
+                            model,
+                            effort: self.session_recap.reasoning_effort,
+                            agent_type: None,
+                        });
+            }
+            if roles.prompt_suggestion.is_none() {
+                roles.prompt_suggestion = self
+                    .models
+                    .prompt_suggestion
                     .clone()
                     .map(RoleAssignment::Inherit);
             }
@@ -1475,46 +1521,35 @@ impl Config {
                     .clone()
                     .map(RoleAssignment::Inherit);
             }
-            if roles.turn_summary.is_none()
-                && (self.turn_summary.model.is_some()
-                    || self.turn_summary.reasoning_effort.is_some())
-            {
-                roles.turn_summary = Some(RoleAssignment::Detailed {
-                    model: self
-                        .turn_summary
-                        .model
-                        .clone()
-                        .unwrap_or_else(|| "inherit".to_owned()),
-                    effort: self.turn_summary.reasoning_effort,
-                    agent_type: None,
-                });
-            }
-            if roles.session_recap.is_none()
-                && (self.session_recap.model.is_some()
-                    || self.session_recap.reasoning_effort.is_some())
-            {
-                roles.session_recap = Some(RoleAssignment::Detailed {
-                    model: self
-                        .session_recap
-                        .model
-                        .clone()
-                        .unwrap_or_else(|| "inherit".to_owned()),
-                    effort: self.session_recap.reasoning_effort,
-                    agent_type: None,
-                });
-            }
-            if roles.prompt_suggestion.is_none() {
-                roles.prompt_suggestion = self
-                    .models
-                    .prompt_suggestion
-                    .clone()
-                    .map(RoleAssignment::Inherit);
-            }
-            if roles.fork_secondary.is_none() && !self.ui.fork_secondary_model.trim().is_empty() {
+            if roles.fork_secondary.is_none() {
                 roles.fork_secondary = Some(RoleAssignment::Inherit(
                     self.ui.fork_secondary_model.clone(),
                 ));
             }
+            for (name, model) in &self.subagents.models {
+                roles
+                    .agents
+                    .entry(name.clone())
+                    .or_insert_with(|| RoleAssignment::Inherit(model.clone()));
+            }
+            let goal_role = |pair: &crate::util::config::GoalRoleModel| RoleAssignment::Detailed {
+                model: pair.model.clone(),
+                effort: None,
+                agent_type: Some(pair.agent_type.clone()),
+            };
+            if roles.planner.is_none() {
+                roles.planner = self.goal.planner_model.as_ref().map(goal_role);
+            }
+            if roles.strategist.is_none() {
+                roles.strategist = self.goal.strategist_model.as_ref().map(goal_role);
+            }
+            if roles.skeptics.is_empty() {
+                roles.skeptics = self.goal.skeptic_models.iter().map(goal_role).collect();
+            }
+            roles.classifier = roles
+                .classifier
+                .take()
+                .map(|assignment| assignment.with_legacy_effort(self.auto_mode.reasoning_effort));
             if roles.classifier.is_none()
                 && (self.auto_mode.classifier_model.is_some()
                     || self.auto_mode.reasoning_effort.is_some())
@@ -1529,54 +1564,15 @@ impl Config {
                     agent_type: None,
                 });
             }
-            if roles.memory.is_none()
-                && let Some(model) = self
+            if roles.memory.is_none() {
+                roles.memory = self
                     .compaction
                     .memory_flush
                     .as_ref()
                     .and_then(|flush| flush.flush_model.clone())
-            {
-                roles.memory = Some(RoleAssignment::Inherit(model));
+                    .map(RoleAssignment::Inherit);
             }
-            for (name, model) in &self.subagents.models {
-                roles
-                    .agents
-                    .entry(name.clone())
-                    .or_insert_with(|| RoleAssignment::Inherit(model.clone()));
-            }
-            if roles.strategist.is_none()
-                && let Some(strategist) = self.goal.strategist_model.as_ref()
-            {
-                roles.strategist = Some(RoleAssignment::Detailed {
-                    model: strategist.model.clone(),
-                    effort: None,
-                    agent_type: Some(strategist.agent_type.clone()),
-                });
-            }
-            if roles.skeptics.is_empty() {
-                roles.skeptics = self
-                    .goal
-                    .skeptic_models
-                    .iter()
-                    .map(|skeptic| RoleAssignment::Detailed {
-                        model: skeptic.model.clone(),
-                        effort: None,
-                        agent_type: Some(skeptic.agent_type.clone()),
-                    })
-                    .collect();
-            }
-            if roles.planner.is_none()
-                && let Some(planner) = self.goal.planner_model.as_ref()
-            {
-                roles.planner = Some(RoleAssignment::Detailed {
-                    model: planner.model.clone(),
-                    effort: None,
-                    agent_type: Some(planner.agent_type.clone()),
-                });
-            }
-            roles
-        };
-        let default_primary = crate::models::default_model();
+        }
         let mut modes = super::mode::builtin_modes();
         for (name, mode) in &self.modes {
             modes.insert(name.clone(), mode.clone());
@@ -1589,7 +1585,13 @@ impl Config {
             default_primary,
             self.default_profile.as_deref().unwrap_or("default"),
             &ProfileRuntimeOverrides {
-                model: self.default_model_override.clone(),
+                model: resolve_string_flag(
+                    self.default_model_override.as_deref(),
+                    "GROK_DEFAULT_MODEL",
+                    None,
+                    None,
+                )
+                .map(|resolved| resolved.value),
                 effort: self.reasoning_effort_override,
                 mode: Some(self.default_mode.as_deref().unwrap_or("default").to_owned()),
                 execution_profile: execution_profile.map(str::to_owned),
@@ -1927,6 +1929,10 @@ impl Config {
                 ),
             );
         }
+        #[cfg(not(feature = "config-aliases-removed"))]
+        config
+            .config_warnings
+            .extend(super::profile_aliases::conflict_warnings(raw_config));
         super::config_model_override_parse::log_config_warnings(&config.config_warnings);
         config.grok_com_config =
             GrokComConfig::from_effective_config(raw_config).map_err(|error| error.to_string())?;
@@ -1986,6 +1992,18 @@ impl Config {
         self.resolve_subagent_limits(&sa, remote_settings.as_ref());
         self.subagents_enabled = sa.enabled;
         self.subagent_model_overrides = sa.models;
+        for (name, assignment) in &self.roles.agents {
+            if let Some(model) = assignment.model() {
+                self.subagent_model_overrides
+                    .insert(name.clone(), model.to_owned());
+            } else {
+                self.subagent_model_overrides.remove(name);
+            }
+        }
+        self.subagent_default_model = self.resolve_profile().ok().and_then(|profile| {
+            let role = profile.role(super::profile::ModelRole::Subagent);
+            (!role.inherited_primary).then_some(role.model.clone())
+        });
         self.subagent_toggle = sa.toggle;
         self.subagent_roles = sa.roles;
         self.subagent_personas = sa.personas;
@@ -2105,6 +2123,37 @@ impl Config {
         self.session_summary_model = models.session_summary;
         self.image_description_model = models.image_description;
         self.prompt_suggest_model_pin = models.prompt_suggestion;
+        let primary = resolve_string_flag(
+            self.default_model_override.as_deref(),
+            "GROK_DEFAULT_MODEL",
+            self.roles
+                .primary
+                .as_ref()
+                .and_then(super::profile::RoleAssignment::model)
+                .or(self.models.default.as_deref()),
+            None,
+        )
+        .map(|resolved| resolved.value);
+        if let Some(primary) = primary {
+            let inherits = |role| {
+                self.roles
+                    .get(role)
+                    .is_some_and(|assignment| assignment.model().is_none())
+            };
+            if inherits(super::profile::ModelRole::Summaries) {
+                self.session_summary_model = Some(primary.clone());
+            }
+            if inherits(super::profile::ModelRole::Image) {
+                self.image_description_model = Some(primary.clone());
+            }
+            if inherits(super::profile::ModelRole::WebSearch) {
+                self.web_search_model = primary.clone();
+            }
+            if inherits(super::profile::ModelRole::PromptSuggestion) {
+                self.prompt_suggest_model_pin =
+                    crate::config::PromptSuggestModelPin::Pinned(primary);
+            }
+        }
         self.memory_enabled_override = ctx.memory_enabled_override;
         let mem = self.resolve_memory(ctx.memory_enabled_override, ctx.remote_settings);
         self.memory_config = Some(mem);
@@ -2128,16 +2177,19 @@ impl Config {
         memory_enabled_override: Option<bool>,
         remote: Option<&crate::util::config::RemoteSettings>,
     ) -> crate::config::MemoryConfig {
-        let default_flush = crate::config::MemoryFlushSettings::default();
+        let mut flush = self.compaction.memory_flush.clone().unwrap_or_default();
+        if self.roles.memory.is_some()
+            && let Ok(profile) = self.resolve_profile()
+        {
+            let role = profile.role(super::profile::ModelRole::Memory);
+            flush.flush_model = (!role.inherited_primary).then_some(role.model.clone());
+        }
         let default_pruning = crate::config::PruningSettings::default();
         crate::config::MemoryConfig::resolve_settings(
             memory_enabled_override,
             &self.memory,
             &self.memory_v2,
-            self.compaction
-                .memory_flush
-                .as_ref()
-                .unwrap_or(&default_flush),
+            &flush,
             self.compaction.pruning.as_ref().unwrap_or(&default_pruning),
             remote,
         )
@@ -2702,6 +2754,21 @@ impl Config {
         &self,
         use_current_only: bool,
     ) -> Resolved<GoalRoleModelChoice> {
+        if !use_current_only && let Ok(profile) = self.resolve_profile() {
+            let role = profile.role(super::profile::ModelRole::Planner);
+            if !role.inherited_primary {
+                return Resolved::new(
+                    GoalRoleModelChoice::Explicit(crate::util::config::GoalRoleModel {
+                        model: role.model.clone(),
+                        agent_type: role
+                            .agent_type
+                            .clone()
+                            .unwrap_or_else(|| DEFAULT_AGENT_TYPE.to_owned()),
+                    }),
+                    ConfigSource::Config,
+                );
+            }
+        }
         Self::resolve_single_role_model(
             use_current_only,
             self.goal.planner_model.as_ref(),
@@ -2715,6 +2782,21 @@ impl Config {
         &self,
         use_current_only: bool,
     ) -> Resolved<GoalRoleModelChoice> {
+        if !use_current_only && let Ok(profile) = self.resolve_profile() {
+            let role = profile.role(super::profile::ModelRole::Strategist);
+            if !role.inherited_primary {
+                return Resolved::new(
+                    GoalRoleModelChoice::Explicit(crate::util::config::GoalRoleModel {
+                        model: role.model.clone(),
+                        agent_type: role
+                            .agent_type
+                            .clone()
+                            .unwrap_or_else(|| DEFAULT_AGENT_TYPE.to_owned()),
+                    }),
+                    ConfigSource::Config,
+                );
+            }
+        }
         Self::resolve_single_role_model(
             use_current_only,
             self.goal.strategist_model.as_ref(),
@@ -2731,6 +2813,28 @@ impl Config {
     ) -> Resolved<Vec<GoalRoleModelChoice>> {
         if use_current_only {
             return Resolved::new(Vec::new(), ConfigSource::Config);
+        }
+        if !self.roles.skeptics.is_empty() {
+            let choices = self
+                .roles
+                .skeptics
+                .iter()
+                .map(|assignment| {
+                    assignment
+                        .model()
+                        .map(|model| {
+                            GoalRoleModelChoice::Explicit(crate::util::config::GoalRoleModel {
+                                model: model.to_owned(),
+                                agent_type: assignment
+                                    .agent_type()
+                                    .unwrap_or(DEFAULT_AGENT_TYPE)
+                                    .to_owned(),
+                            })
+                        })
+                        .unwrap_or_default()
+                })
+                .collect();
+            return Resolved::new(choices, ConfigSource::Config);
         }
         let to_choices = |pool: &[crate::util::config::GoalRoleModel]| {
             pool.iter()
@@ -3683,6 +3787,7 @@ fn default_models(endpoints: &EndpointsConfig) -> IndexMap<String, ModelEntryCon
                 reasoning_effort_server_default: m.reasoning_effort_server_default,
                 variants: m.variants,
                 supports_backend_search: m.supports_backend_search,
+                accepts_images: None,
                 compactions_remaining: m.compactions_remaining,
                 compaction_at_tokens: m.compaction_at_tokens,
                 show_model_fingerprint: m.show_model_fingerprint,
@@ -3809,6 +3914,8 @@ pub struct ModelEntryConfig {
     pub supported_in_api: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub supports_backend_search: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepts_images: Option<bool>,
     /// Per-model config for the `x-compactions-remaining` header; `None` disables it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compactions_remaining: Option<CompactionsRemaining>,
@@ -3875,6 +3982,7 @@ impl Default for ModelEntryConfig {
             hidden: false,
             supported_in_api: true,
             supports_backend_search: false,
+            accepts_images: None,
             compactions_remaining: None,
             compaction_at_tokens: None,
             show_model_fingerprint: false,
@@ -4279,6 +4387,9 @@ pub struct ModelInfo {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variants: Vec<ModelVariant>,
     pub supports_backend_search: bool,
+    /// Explicit image-input capability; `None` leaves legacy vision behavior unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepts_images: Option<bool>,
     /// Per-model config for the `x-compactions-remaining` header; `None` disables it.
     pub compactions_remaining: Option<CompactionsRemaining>,
     /// Per-model config for the `x-compaction-at` header; `None` disables it.
@@ -4352,6 +4463,7 @@ impl ModelInfo {
             reasoning_effort_server_default: false,
             variants: Vec::new(),
             supports_backend_search: false,
+            accepts_images: None,
             compactions_remaining: None,
             compaction_at_tokens: None,
             show_model_fingerprint: false,
@@ -4403,6 +4515,7 @@ impl ModelInfo {
             reasoning_effort_server_default: entry.reasoning_effort_server_default,
             variants: entry.variants.clone(),
             supports_backend_search: entry.supports_backend_search,
+            accepts_images: entry.accepts_images,
             compactions_remaining: entry.compactions_remaining,
             compaction_at_tokens: entry.compaction_at_tokens,
             show_model_fingerprint: entry.show_model_fingerprint,
@@ -5128,6 +5241,7 @@ pub(crate) fn resolve_aux_model_sampling_config(
                 reasoning_effort_server_default: false,
                 variants: Vec::new(),
                 supports_backend_search: false,
+                accepts_images: None,
                 compactions_remaining: None,
                 compaction_at_tokens: None,
                 show_model_fingerprint: false,
@@ -5482,6 +5596,7 @@ fn resolve_hidden_default_web_search_sampling_config(
             reasoning_effort_server_default: false,
             variants: Vec::new(),
             supports_backend_search: false,
+            accepts_images: None,
             compactions_remaining: None,
             compaction_at_tokens: None,
             show_model_fingerprint: false,
@@ -5616,6 +5731,22 @@ fn acp_model_meta(info: &ModelInfo) -> serde_json::Map<String, serde_json::Value
         map.insert(
             CONTEXT_WINDOWS_META_KEY.to_string(),
             context_windows_meta_value(&info.context_windows),
+        );
+    }
+    if let Some(accepts_images) = info.accepts_images {
+        map.insert(
+            "acceptsImages".to_owned(),
+            serde_json::Value::Bool(accepts_images),
+        );
+    }
+    map.insert(
+        "supportsBackendSearch".to_owned(),
+        serde_json::Value::Bool(info.supports_backend_search),
+    );
+    if let Some(stream_tool_calls) = info.stream_tool_calls {
+        map.insert(
+            "streamToolCalls".to_owned(),
+            serde_json::Value::Bool(stream_tool_calls),
         );
     }
     if let Some(notice) = &info.notice {

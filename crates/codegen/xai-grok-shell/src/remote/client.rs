@@ -779,6 +779,21 @@ pub(crate) fn parse_remote_model_value(
             .or_else(|| meta.and_then(|m| m.get("supportsBackendSearch")))
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
+        accepts_images: obj
+            .get("acceptsImages")
+            .or_else(|| obj.get("accepts_images"))
+            .or_else(|| meta.and_then(|m| m.get("acceptsImages")))
+            .and_then(|v| v.as_bool())
+            .or_else(|| {
+                obj.get("inputModalities")
+                    .or_else(|| meta.and_then(|m| m.get("inputModalities")))
+                    .and_then(|v| v.as_array())
+                    .map(|modalities| {
+                        modalities.iter().any(|value| {
+                            value.as_str().is_some_and(|value| value.eq_ignore_ascii_case("image"))
+                        })
+                    })
+            }),
         compactions_remaining: obj
             .get("compactionsRemaining")
             .or_else(|| obj.get("compactions_remaining"))

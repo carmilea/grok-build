@@ -567,13 +567,50 @@ impl ModelOverrideConfig {
                 .map(PromptSuggestModelPin::Pinned)
                 .unwrap_or_default(),
         };
-        let has_local_ws = models_table.and_then(|m| m.get("web_search")).is_some();
-        let has_local_ss = models_table
-            .and_then(|m| m.get("session_summary"))
-            .is_some();
-        let has_local_id = models_table
-            .and_then(|m| m.get("image_description"))
-            .is_some();
+        let roles: crate::agent::profile::RolesConfig = config
+            .get("roles")
+            .and_then(|value| value.clone().try_into().ok())
+            .unwrap_or_default();
+        let primary = roles
+            .primary
+            .as_ref()
+            .and_then(crate::agent::profile::RoleAssignment::model)
+            .or(parsed_models.default.as_deref())
+            .unwrap_or_else(|| crate::models::default_model());
+        let role_model = |role| {
+            roles.get(role).map(|assignment| {
+                assignment
+                    .model()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| primary.to_owned())
+            })
+        };
+        let role_web_search = role_model(crate::agent::profile::ModelRole::WebSearch);
+        let role_summary = role_model(crate::agent::profile::ModelRole::Summaries);
+        let role_image = role_model(crate::agent::profile::ModelRole::Image);
+        let role_prompt = role_model(crate::agent::profile::ModelRole::PromptSuggestion);
+        if let Some(model) = role_web_search.as_ref() {
+            result.web_search = model.clone();
+        }
+        if let Some(model) = role_summary.as_ref() {
+            result.session_summary = Some(model.clone());
+        }
+        if let Some(model) = role_image.as_ref() {
+            result.image_description = Some(model.clone());
+        }
+        if let Some(model) = role_prompt.as_ref() {
+            result.prompt_suggestion = PromptSuggestModelPin::Pinned(model.clone());
+        }
+        let has_local_ws =
+            role_web_search.is_some() || models_table.and_then(|m| m.get("web_search")).is_some();
+        let has_local_ss = role_summary.is_some()
+            || models_table
+                .and_then(|m| m.get("session_summary"))
+                .is_some();
+        let has_local_id = role_image.is_some()
+            || models_table
+                .and_then(|m| m.get("image_description"))
+                .is_some();
         if let Some(remote) = remote {
             if !has_local_ws && let Some(ref v) = remote.web_search_model {
                 result.web_search = v.clone();

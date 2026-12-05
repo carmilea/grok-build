@@ -567,6 +567,11 @@ pub enum Action {
     /// Clear the persisted default model (`cfg.models.default = None`).
     /// Active session's model is unchanged; next session resolves via the shell's default-resolution chain.
     ClearDefaultModel,
+    /// Commit a canonical model-role assignment; `None` writes explicit primary inheritance.
+    SetModelRole {
+        role: xai_grok_shell::agent::profile::ModelRole,
+        model: Option<acp::ModelId>,
+    },
     /// Commit the max-thoughts-width (column budget for the thoughts panel).
     /// Payload is `i64`; clamped to `u16` at the shell helper boundary.
     SetMaxThoughtsWidth(i64),

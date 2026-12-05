@@ -1051,6 +1051,20 @@ pub(super) fn action_for_string(
                     .map(Action::SetForkSecondaryModel)
             }
         }
+        key if xai_grok_shell::agent::profile::ModelRole::from_setting_key(key).is_some() => {
+            let role = xai_grok_shell::agent::profile::ModelRole::from_setting_key(key)
+                .expect("matched role key");
+            if value == "inherit" {
+                Some(Action::SetModelRole { role, model: None })
+            } else {
+                snapshot
+                    .resolve_model_name(&value)
+                    .map(|model| Action::SetModelRole {
+                        role,
+                        model: Some(model),
+                    })
+            }
+        }
 
         _ => {
             let _ = value;

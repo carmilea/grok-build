@@ -1,12 +1,45 @@
 use super::super::load::load_config_from_toml;
 use super::super::mcp::McpConfig;
-use super::super::settings_writes::{write_dashboard_preview, write_feature_override};
+use super::super::settings_writes::{
+    write_dashboard_preview, write_feature_override, write_model_role,
+};
 use super::*;
 use toml::Value as TomlValue;
 use toml::map::Map as TomlMap;
 use xai_grok_config::mcp_servers::parse_mcp_config_with_oauth;
 /// First-run `ensure` creates a 0-byte `$GROK_HOME/config.toml`.
 /// Empty and whitespace-only files must parse as an empty table so the first settings write is not "refusing to overwrite unparseable".
+#[test]
+fn model_role_write_preserves_detailed_effort_and_supports_inherit() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("config.toml");
+    std::fs::write(
+        &path,
+        "[roles]\ncompaction = { model = \"old\", effort = \"low\" }\n",
+    )
+    .unwrap();
+    write_model_role(
+        &path,
+        crate::agent::profile::ModelRole::Compaction,
+        "new".to_string(),
+        atomic_write_follow_bound,
+    )
+    .unwrap();
+    let raw: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let role = &raw["roles"]["compaction"];
+    assert_eq!(role["model"].as_str(), Some("new"));
+    assert_eq!(role["effort"].as_str(), Some("low"));
+    write_model_role(
+        &path,
+        crate::agent::profile::ModelRole::Compaction,
+        "inherit".to_string(),
+        atomic_write_follow_bound,
+    )
+    .unwrap();
+    let raw: TomlValue = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(raw["roles"]["compaction"].as_str(), Some("inherit"));
+}
+
 /// Non-empty garbage still refuses.
 #[test]
 fn parse_existing_config_toml_blank_is_empty_table_not_unparseable() {

@@ -22,6 +22,28 @@ pub(crate) const MAX_THOUGHTS_WIDTH_MAX: i64 = 500;
 /// Registry key for `max_thoughts_width`; it is shared between the registry definition and the live-wrap-preview gate in the int stepper.
 pub(crate) const MAX_THOUGHTS_WIDTH_KEY: &str = "max_thoughts_width";
 
+macro_rules! role_setting {
+    ($key:literal, $role:ident, $label:literal, $description:literal) => {
+        SettingMeta {
+            key: $key,
+            category: SettingCategory::ModelRoles,
+            owner: SettingOwner::Shell,
+            label: $label,
+            description: $description,
+            keywords: &["role", "model", "inherit", "primary"],
+            kind: SettingKind::DynamicEnum {
+                default: "inherit",
+                source: DynamicEnumSource::ModelRole(
+                    xai_grok_shell::agent::profile::ModelRole::$role,
+                ),
+                supports_preview: false,
+            },
+            restart_required: true,
+            hidden_in_minimal: false,
+        }
+    };
+}
+
 // Theme choice catalogs. Canonical names MUST match `ThemeKind::display_name()`. The catalogs are shared by
 // `theme`, `auto_dark_theme`, and `auto_light_theme`; the auto-* sub-pickers drop "auto" to avoid a circular
 // reference.
@@ -1660,5 +1682,95 @@ pub fn default_settings() -> Vec<SettingMeta> {
             restart_required: false,
             hidden_in_minimal: false,
         },
+        role_setting!(
+            "roles.compaction",
+            Compaction,
+            "Compaction model",
+            "Model used for manual and automatic compaction."
+        ),
+        role_setting!(
+            "roles.summaries",
+            Summaries,
+            "Summaries model",
+            "Default model for turn summaries, session recaps, and titles."
+        ),
+        role_setting!(
+            "roles.turn_summary",
+            TurnSummary,
+            "Turn summary model",
+            "Model used for per-turn dashboard summaries."
+        ),
+        role_setting!(
+            "roles.session_recap",
+            SessionRecap,
+            "Session recap model",
+            "Model used for session recaps."
+        ),
+        role_setting!(
+            "roles.prompt_suggestion",
+            PromptSuggestion,
+            "Prompt suggestion model",
+            "Model used for next-prompt suggestions."
+        ),
+        role_setting!(
+            "roles.subagent",
+            Subagent,
+            "Subagent model",
+            "Default model for subagents without a more specific pin."
+        ),
+        role_setting!(
+            "roles.planner",
+            Planner,
+            "Planner model",
+            "Model used for goal planning."
+        ),
+        role_setting!(
+            "roles.strategist",
+            Strategist,
+            "Strategist model",
+            "Model used for goal strategy reviews."
+        ),
+        role_setting!(
+            "roles.executor",
+            Executor,
+            "Executor model",
+            "Model used for execution-profile workers."
+        ),
+        role_setting!(
+            "roles.verifier",
+            Verifier,
+            "Verifier model",
+            "Model used for execution-profile verification."
+        ),
+        role_setting!(
+            "roles.outside_voice",
+            OutsideVoice,
+            "Outside voice model",
+            "Model reserved for the independent second-opinion role."
+        ),
+        role_setting!(
+            "roles.web_search",
+            WebSearch,
+            "Web search model",
+            "Models must advertise backend search support."
+        ),
+        role_setting!(
+            "roles.image",
+            Image,
+            "Image description model",
+            "Models with explicit text-only metadata are excluded."
+        ),
+        role_setting!(
+            "roles.classifier",
+            Classifier,
+            "Auto-mode classifier model",
+            "Model used by the Auto permission classifier."
+        ),
+        role_setting!(
+            "roles.memory",
+            Memory,
+            "Memory model",
+            "Model used for memory flush and consolidation."
+        ),
     ]
 }

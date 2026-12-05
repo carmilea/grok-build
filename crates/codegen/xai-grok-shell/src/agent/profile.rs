@@ -50,6 +50,35 @@ impl ModelRole {
         Self::Classifier,
         Self::Memory,
     ];
+
+    pub fn setting_key(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Primary => "roles.primary",
+            Self::Compaction => "roles.compaction",
+            Self::Summaries => "roles.summaries",
+            Self::Title => "roles.title",
+            Self::TurnSummary => "roles.turn_summary",
+            Self::SessionRecap => "roles.session_recap",
+            Self::PromptSuggestion => "roles.prompt_suggestion",
+            Self::Subagent => "roles.subagent",
+            Self::ForkSecondary => "roles.fork_secondary",
+            Self::Planner => "roles.planner",
+            Self::Strategist => "roles.strategist",
+            Self::Executor => "roles.executor",
+            Self::Verifier => "roles.verifier",
+            Self::OutsideVoice => "roles.outside_voice",
+            Self::WebSearch => "roles.web_search",
+            Self::Image => "roles.image",
+            Self::Classifier => "roles.classifier",
+            Self::Memory => "roles.memory",
+        })
+    }
+
+    pub fn from_setting_key(key: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|role| role.setting_key() == Some(key))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +106,23 @@ impl RoleAssignment {
         match self {
             Self::Inherit(_) => None,
             Self::Detailed { effort, .. } => *effort,
+        }
+    }
+
+    pub fn with_legacy_effort(self, legacy: Option<ReasoningEffort>) -> Self {
+        if self.effort().is_some() || legacy.is_none() {
+            return self;
+        }
+        let (model, agent_type) = match self {
+            Self::Inherit(model) => (model, None),
+            Self::Detailed {
+                model, agent_type, ..
+            } => (model, agent_type),
+        };
+        Self::Detailed {
+            model,
+            effort: legacy,
+            agent_type,
         }
     }
 
@@ -653,6 +699,92 @@ impl ResolvedProfile {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelCapabilities {
+    pub context_window: Option<u64>,
+    pub supports_reasoning_effort: bool,
+    pub accepts_images: Option<bool>,
+    pub supports_backend_search: bool,
+    pub stream_tool_calls: Option<bool>,
+}
+
+impl ModelCapabilities {
+    pub fn from_meta(meta: Option<&serde_json::Map<String, serde_json::Value>>) -> Self {
+        let boolean = |key| {
+            meta.and_then(|meta| meta.get(key))
+                .and_then(serde_json::Value::as_bool)
+        };
+        Self {
+            context_window: meta
+                .and_then(|meta| meta.get("totalContextTokens"))
+                .and_then(serde_json::Value::as_u64),
+            supports_reasoning_effort: boolean("supportsReasoningEffort").unwrap_or(false),
+            accepts_images: boolean("acceptsImages"),
+            supports_backend_search: boolean("supportsBackendSearch").unwrap_or(false),
+            stream_tool_calls: boolean("streamToolCalls"),
+        }
+    }
+
+    pub fn supports_role(self, role: ModelRole) -> bool {
+        match role {
+            ModelRole::Image => self.accepts_images != Some(false),
+            ModelRole::WebSearch => self.supports_backend_search,
+            ModelRole::Subagent
+            | ModelRole::Planner
+            | ModelRole::Strategist
+            | ModelRole::Executor
+            | ModelRole::Verifier => self.stream_tool_calls != Some(false),
+            ModelRole::Compaction => self.context_window.is_some_and(|window| window > 0),
+            _ => true,
+        }
+    }
+}
+
+/// Apply an explicitly configured role to a legacy disk-resolved model and effort.
+/// Unconfigured roles return without changing the legacy defaults or remote layers.
+pub(crate) fn apply_role_to_legacy_settings(
+    raw: &toml::Value,
+    role: ModelRole,
+    session_model: &str,
+    model: &mut String,
+    effort: &mut ReasoningEffort,
+) {
+    let roles: RolesConfig = raw
+        .get("roles")
+        .and_then(|value| value.clone().try_into().ok())
+        .unwrap_or_default();
+    let configured = roles.get(role).or_else(|| match role {
+        ModelRole::Title
+        | ModelRole::TurnSummary
+        | ModelRole::SessionRecap
+        | ModelRole::PromptSuggestion => roles.get(ModelRole::Summaries),
+        _ => None,
+    });
+    if configured.is_none() {
+        return;
+    }
+    let mut config = match crate::agent::config::Config::new_from_toml_cfg(raw) {
+        Ok(config) => config,
+        Err(error) => {
+            tracing::warn!(error = %error, "profile layer: role resolution failed");
+            return;
+        }
+    };
+    if !session_model.is_empty() {
+        config.default_model_override = Some(session_model.to_owned());
+    }
+    match config.resolve_profile() {
+        Ok(profile) => {
+            let resolved = profile.role(role);
+            model.clone_from(&resolved.model);
+            if let Some(value) = resolved.effort {
+                *effort = value;
+            }
+        }
+        Err(error) => tracing::warn!(error = %error, "profile layer: role resolution failed"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -815,6 +947,25 @@ mod tests {
                 ProfileError::InvalidExecutionProfile { .. }
             ));
         }
+    }
+
+    #[test]
+    fn capability_filter_rejects_only_known_role_mismatches() {
+        let text_only = serde_json::json!({
+            "totalContextTokens": 128_000,
+            "acceptsImages": false,
+            "supportsBackendSearch": false,
+            "streamToolCalls": false,
+        });
+        let capabilities = ModelCapabilities::from_meta(text_only.as_object());
+        assert!(!capabilities.supports_role(ModelRole::Image));
+        assert!(!capabilities.supports_role(ModelRole::WebSearch));
+        assert!(!capabilities.supports_role(ModelRole::Planner));
+        assert!(capabilities.supports_role(ModelRole::Compaction));
+        assert!(capabilities.supports_role(ModelRole::Summaries));
+        let unknown = ModelCapabilities::from_meta(None);
+        assert!(unknown.supports_role(ModelRole::Image));
+        assert!(unknown.supports_role(ModelRole::Planner));
     }
 
     #[test]

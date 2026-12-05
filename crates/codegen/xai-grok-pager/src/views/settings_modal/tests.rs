@@ -441,6 +441,17 @@ fn every_dynamic_enum_setting_has_action_for_string_arm() {
                      SetForkSecondaryModel(_), got {nonempty_action:?}",
                 );
             }
+            key if xai_grok_shell::agent::profile::ModelRole::from_setting_key(key).is_some() => {
+                let inherit = action_for_string(key, "inherit".to_string(), &snapshot);
+                assert!(matches!(
+                    inherit,
+                    Some(Action::SetModelRole { model: None, .. })
+                ));
+                assert!(matches!(
+                    nonempty_action,
+                    Some(Action::SetModelRole { model: Some(_), .. })
+                ));
+            }
             other => panic!(
                 "Unknown DynamicEnum key `{other}` — add a discriminating arm in \
                  every_dynamic_enum_setting_has_action_for_string_arm so future \
@@ -644,6 +655,7 @@ fn rows_contain_categories_and_settings_through_pr_14() {
             &SettingCategory::Agent,
             &SettingCategory::Privacy,
             &SettingCategory::Models,
+            &SettingCategory::ModelRoles,
             // The Session category has no registered settings, so its header is not emitted
             // Advanced category (first entries: `show_tips`, `auto_update`)
             &SettingCategory::Advanced,
@@ -727,6 +739,21 @@ fn rows_contain_categories_and_settings_through_pr_14() {
             "subagent_model_inheritance",
             // Models category. `default_reasoning_effort`, `web_search_model`, and `session_summary_model` are not exposed in the modal.
             "fork_secondary_model",
+            "roles.compaction",
+            "roles.summaries",
+            "roles.turn_summary",
+            "roles.session_recap",
+            "roles.prompt_suggestion",
+            "roles.subagent",
+            "roles.planner",
+            "roles.strategist",
+            "roles.executor",
+            "roles.verifier",
+            "roles.outside_voice",
+            "roles.web_search",
+            "roles.image",
+            "roles.classifier",
+            "roles.memory",
             // `auto_compact_threshold_percent` (Session category) is not exposed in the modal
             // Advanced category.
             "show_tips",

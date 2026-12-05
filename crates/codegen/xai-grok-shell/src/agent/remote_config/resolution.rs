@@ -144,10 +144,15 @@ pub(crate) fn resolve_default_model(
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
 
+    let role_primary = cfg
+        .roles
+        .primary
+        .as_ref()
+        .and_then(crate::agent::profile::RoleAssignment::model);
     let model_pref = config::resolve_string_flag(
         cfg.default_model_override.as_deref(),
         "GROK_DEFAULT_MODEL",
-        cfg.models.default.as_deref(),
+        role_primary.or(cfg.models.default.as_deref()),
         cfg.remote_settings
             .as_ref()
             .and_then(|rs| rs.default_model.as_deref()),
@@ -413,8 +418,13 @@ pub(crate) fn resolve_model_catalog(
         }
     }
 
-    if let Some(effort) = cfg.models.default_reasoning_effort
-        && let Some(default_id) = cfg.models.default.as_deref()
+    let primary = cfg.roles.primary.as_ref();
+    if let Some(effort) = primary
+        .and_then(crate::agent::profile::RoleAssignment::effort)
+        .or(cfg.models.default_reasoning_effort)
+        && let Some(default_id) = primary
+            .and_then(crate::agent::profile::RoleAssignment::model)
+            .or(cfg.models.default.as_deref())
         && let Some(entry) = catalog.get_mut(default_id)
         && entry.info.supports_reasoning_effort
     {

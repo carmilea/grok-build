@@ -108,6 +108,32 @@ pub const CONFIG_ALIASES: &[ConfigAlias] = &[
     },
 ];
 
+fn value_at_path<'a>(root: &'a toml::Value, path: &str) -> Option<&'a toml::Value> {
+    path.split('.').try_fold(root, |value, key| value.get(key))
+}
+
+pub(crate) fn conflict_warnings(
+    raw: &toml::Value,
+) -> Vec<super::config_model_override_parse::ConfigWarning> {
+    CONFIG_ALIASES
+        .iter()
+        .filter(|alias| {
+            value_at_path(raw, alias.legacy).is_some()
+                && value_at_path(raw, alias.canonical).is_some()
+        })
+        .map(|alias| {
+            super::config_model_override_parse::ConfigWarning::config_key(
+                alias.legacy.to_owned(),
+                super::config_model_override_parse::ConfigWarningKind::DuplicateAlias,
+                format!(
+                    "both `{}` and `{}` are set; the canonical role value wins",
+                    alias.legacy, alias.canonical
+                ),
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

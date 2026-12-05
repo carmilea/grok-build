@@ -35,6 +35,7 @@ pub enum SettingCategory {
     Agent,
     Privacy,
     Models,
+    ModelRoles,
     Session,
     Advanced,
 }
@@ -48,6 +49,7 @@ impl SettingCategory {
         Self::Agent,
         Self::Privacy,
         Self::Models,
+        Self::ModelRoles,
         Self::Session,
         Self::Advanced,
     ];
@@ -61,6 +63,7 @@ impl SettingCategory {
             Self::Agent => "Agent & Approval",
             Self::Privacy => "Privacy",
             Self::Models => "Models",
+            Self::ModelRoles => "Model roles",
             Self::Session => "Session",
             Self::Advanced => "Advanced",
         }
@@ -95,6 +98,8 @@ pub enum DynamicEnumSource {
     /// Models from the active session's catalog.
     /// Prepends a `"(no override)"` sentinel so the user can clear the setting.
     ActiveModelCatalog,
+    /// Models that satisfy a role's stage-1 capability requirements.
+    ModelRole(xai_grok_shell::agent::profile::ModelRole),
 }
 
 /// Build the owned choice list for a `DynamicEnum` at picker-open time.
@@ -103,24 +108,40 @@ pub fn dynamic_enum_choices(
     source: DynamicEnumSource,
     snapshot: &PagerLocalSnapshot,
 ) -> Vec<OwnedEnumChoice> {
-    match source {
-        DynamicEnumSource::ActiveModelCatalog => {
-            let mut out = Vec::with_capacity(snapshot.available_models.len() + 1);
-            out.push(OwnedEnumChoice {
-                canonical: String::new(),
-                display: "(no override)".to_string(),
-                description: "Inherit the default model (no per-user override).".to_string(),
-            });
-            for (name, _id) in &snapshot.available_models {
-                out.push(OwnedEnumChoice {
-                    canonical: name.clone(),
-                    display: name.clone(),
-                    description: String::new(),
-                });
-            }
-            out
+    let role = match source {
+        DynamicEnumSource::ActiveModelCatalog => None,
+        DynamicEnumSource::ModelRole(role) => Some(role),
+    };
+    let mut out = Vec::with_capacity(snapshot.available_models.len() + 1);
+    out.push(OwnedEnumChoice {
+        canonical: if role.is_some() {
+            "inherit".to_string()
+        } else {
+            String::new()
+        },
+        display: if role.is_some() {
+            "Inherit primary".to_string()
+        } else {
+            "(no override)".to_string()
+        },
+        description: "Inherit the default model (no per-user override).".to_string(),
+    });
+    for (name, id) in &snapshot.available_models {
+        if role.is_some_and(|role| {
+            !snapshot
+                .model_capabilities
+                .get(id)
+                .is_some_and(|capabilities| capabilities.supports_role(role))
+        }) {
+            continue;
         }
+        out.push(OwnedEnumChoice {
+            canonical: name.clone(),
+            display: name.clone(),
+            description: String::new(),
+        });
     }
+    out
 }
 
 /// String validator applied at write time. Unicode categories to prevent Trojan-Source visual spoofing. New input
@@ -340,6 +361,11 @@ pub struct PagerLocalSnapshot {
     /// `(display_name, ModelId)` pairs from the active session's catalog.
     /// Cloned into the snapshot so the modal's validator and resolver are self-contained (the modal outlives the borrow on `app.agents`).
     pub available_models: Vec<(String, acp::ModelId)>,
+    /// Stage-1 role capabilities keyed by the same catalog ids as `available_models`.
+    pub model_capabilities:
+        std::collections::HashMap<acp::ModelId, xai_grok_shell::agent::profile::ModelCapabilities>,
+    /// Canonical role assignments from the effective configuration.
+    pub roles: xai_grok_shell::agent::profile::RolesConfig,
     /// Whether the user has opted OUT of coding data sharing. Lives in auth metadata (no `UiConfig` field). The mapping
     /// is inverted: `opt_out == false` renders as the canonical "opt-in". The snapshot default is `true` (opted out) to
     /// match the safer consumer default.
@@ -383,6 +409,8 @@ impl Default for PagerLocalSnapshot {
             auto_mode: false,
             current_model_name: None,
             available_models: Vec::new(),
+            model_capabilities: std::collections::HashMap::new(),
+            roles: xai_grok_shell::agent::profile::RolesConfig::default(),
             coding_data_sharing_opt_out: true,
             coding_data_sharing_lock: None,
             plan_mode_active: false,
@@ -764,6 +792,23 @@ pub fn current_value_for(
         // CLI batch: snapshot mirrors; `None` means the effective default `true`
         "show_tips" => Some(SettingValue::Bool(pager.show_tips.unwrap_or(true))),
         "auto_update" => Some(SettingValue::Bool(pager.auto_update.unwrap_or(true))),
+        key if xai_grok_shell::agent::profile::ModelRole::from_setting_key(key).is_some() => {
+            let role = xai_grok_shell::agent::profile::ModelRole::from_setting_key(key)
+                .expect("matched role key");
+            let model = pager
+                .roles
+                .get(role)
+                .and_then(|assignment| assignment.model());
+            Some(SettingValue::String(match model {
+                None => "inherit".to_string(),
+                Some(model) => pager
+                    .available_models
+                    .iter()
+                    .find(|(_, id)| id.0.as_ref() == model)
+                    .map(|(name, _)| name.clone())
+                    .unwrap_or_else(|| model.to_string()),
+            }))
+        }
         // fork_secondary_model: the baseline value folds to the empty string
         // The mirror persists the ModelId slug but the DynamicEnum canonicals are catalog display names, so resolve via the snapshot
         // A stale id passes through raw
@@ -807,6 +852,47 @@ pub fn default_value_for(meta: &SettingMeta) -> SettingValue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn role_selector_filters_capabilities_and_always_offers_inherit_primary() {
+        use xai_grok_shell::agent::profile::{ModelCapabilities, ModelRole};
+        let text = acp::ModelId::new("text");
+        let vision = acp::ModelId::new("vision");
+        let mut capabilities = std::collections::HashMap::new();
+        capabilities.insert(
+            text.clone(),
+            ModelCapabilities {
+                context_window: Some(128_000),
+                supports_reasoning_effort: false,
+                accepts_images: Some(false),
+                supports_backend_search: false,
+                stream_tool_calls: None,
+            },
+        );
+        capabilities.insert(
+            vision.clone(),
+            ModelCapabilities {
+                accepts_images: Some(true),
+                ..capabilities[&text]
+            },
+        );
+        let snapshot = PagerLocalSnapshot {
+            available_models: vec![("Text".to_string(), text), ("Vision".to_string(), vision)],
+            model_capabilities: capabilities,
+            ..PagerLocalSnapshot::default()
+        };
+        let choices =
+            dynamic_enum_choices(DynamicEnumSource::ModelRole(ModelRole::Image), &snapshot);
+        assert_eq!(choices[0].canonical, "inherit");
+        assert_eq!(choices[0].display, "Inherit primary");
+        assert_eq!(
+            choices
+                .iter()
+                .map(|choice| choice.canonical.as_str())
+                .collect::<Vec<_>>(),
+            ["inherit", "Vision"]
+        );
+    }
 
     /// Every SHELL/SHARED setting's default must match `UiConfig::default()`.
     /// PAGER-owned settings are covered by `defaults_match_pager_state`.
@@ -1258,6 +1344,12 @@ mod tests {
                          `UiConfig::default_selected_permission: Option<String>` (defaults to \
                          None, mapped to the `always_allow_all_sessions` canonical)",
                     );
+                }
+                (key, SettingKind::DynamicEnum { default, .. })
+                    if xai_grok_shell::agent::profile::ModelRole::from_setting_key(key)
+                        .is_some() =>
+                {
+                    assert_eq!(*default, "inherit");
                 }
                 // fork_secondary_model: the empty-string default means "no opinion"
                 ("fork_secondary_model", SettingKind::DynamicEnum { default, .. }) => {
