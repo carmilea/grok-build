@@ -35,6 +35,7 @@ async fn model_switch_relabels_live_agent_and_system_head() {
                     },
                     use_concise: false,
                     is_family_switch: false,
+                    replay: None,
                     apply_prompt_override: true,
                     skip_prompt_rewrite: false,
                     auto_compact_threshold_percent: 85,

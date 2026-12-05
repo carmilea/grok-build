@@ -10,6 +10,7 @@ impl SessionActor {
             mut sampling_config,
             use_concise,
             is_family_switch,
+            replay,
             apply_prompt_override,
             skip_prompt_rewrite,
             auto_compact_threshold_percent,
@@ -172,10 +173,32 @@ impl SessionActor {
             });
         self.emit_status_snapshot_detached();
         let turn_in_flight = self.state.lock().await.running_task.is_some();
-        if turn_in_flight && is_family_switch {
+        let handoff_applies = replay.is_some();
+        if let Some(replay) = replay {
+            self.abort_and_clear_prefire().await;
+            let mut canonical = self.chat_state_handle.get_conversation().await;
+            let handoff = self.replay_projection.borrow_mut().record_switch(
+                &canonical,
+                replay,
+                turn_in_flight,
+            );
+            if let Some(handoff) = handoff
+                && self
+                    .replay_projection
+                    .borrow()
+                    .append_handoff_once(&mut canonical, &handoff)
+            {
+                self.chat_state_handle.replace_conversation(canonical);
+            }
+        }
+        if turn_in_flight && is_family_switch && !handoff_applies {
             tracing::warn!("Family-switch compact skipped: turn in flight");
         }
-        if is_family_switch && !turn_in_flight && self.history_has_model_minted_items().await {
+        if is_family_switch
+            && !handoff_applies
+            && !turn_in_flight
+            && self.history_has_model_minted_items().await
+        {
             self.abort_and_clear_prefire().await;
             let estimated_total_tokens = self.chat_state_handle.get_estimated_total_tokens().await;
             let context_window = new_context_window.get();
@@ -493,6 +516,28 @@ impl SessionActor {
             );
         }
     }
+    pub(super) fn apply_replay_projection(
+        &self,
+        request: ConversationRequest,
+    ) -> ConversationRequest {
+        self.replay_projection.borrow().project_request(request)
+    }
+
+    pub(super) async fn flush_deferred_model_switch_handoff(&self) {
+        let handoff = self.replay_projection.borrow_mut().take_pending_handoff();
+        let Some(handoff) = handoff else {
+            return;
+        };
+        let mut canonical = self.chat_state_handle.get_conversation().await;
+        if self
+            .replay_projection
+            .borrow()
+            .append_handoff_once(&mut canonical, &handoff)
+        {
+            self.chat_state_handle.replace_conversation(canonical);
+        }
+    }
+
     /// Whether the conversation has anything a family switch must compact away.
     async fn history_has_model_minted_items(&self) -> bool {
         self.chat_state_handle

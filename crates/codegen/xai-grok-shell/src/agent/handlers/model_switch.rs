@@ -60,14 +60,35 @@ pub(crate) async fn apply(
     let required_agent_type =
         resolve_required_agent_type(Some(model.info().agent_type.as_str()), session_default);
     let previous_model_id = handle.model_id.0.clone();
-    let is_family_switch = {
+    let previous_model = {
         let models = agent.models_manager.models();
-        let old_family = config::find_model_by_id(&models, &previous_model_id)
-            .and_then(|e| e.info.model_family.as_deref());
-        matches!(
-            (old_family, model.info().model_family.as_deref()),
-            (Some(a), Some(b)) if a != b
-        )
+        config::find_model_by_id(&models, &previous_model_id).cloned()
+    };
+    let is_family_switch = matches!(
+        (
+            previous_model.as_ref().and_then(|entry| entry.info.model_family.as_deref()),
+            model.info().model_family.as_deref(),
+        ),
+        (Some(a), Some(b)) if a != b
+    );
+    let replay = if is_family_switch {
+        let cfg = agent.cfg.borrow();
+        let previous_info = previous_model
+            .as_ref()
+            .map(|entry| entry.info.clone())
+            .unwrap_or_else(|| config::ModelInfo::fallback(&previous_model_id));
+        Some(crate::session::replay_projection::ModelSwitchReplay {
+            previous: crate::session::replay_projection::resolve_replay_behavior(
+                &cfg,
+                &previous_info,
+            ),
+            incoming: crate::session::replay_projection::resolve_replay_behavior(
+                &cfg,
+                model.info(),
+            ),
+        })
+    } else {
+        None
     };
     let mut pending_rebuild_definition: Option<xai_grok_agent::AgentDefinition> = None;
     {
@@ -243,6 +264,7 @@ pub(crate) async fn apply(
             sampling_config: model_sampling,
             use_concise,
             is_family_switch,
+            replay,
             apply_prompt_override,
             skip_prompt_rewrite: did_rebuild || model_unchanged,
             auto_compact_threshold_percent: new_threshold,

@@ -548,6 +548,7 @@ impl SessionActor {
             self.invalidate_side_calls_for_new_prompt();
         }
         self.ensure_session_disk_writable().await?;
+        self.flush_deferred_model_switch_handoff().await;
         let wake_message = match input_origin.as_prompt_origin() {
             super::super::PromptOrigin::SubagentCompleted { subagent_id } => {
                 Some(self.build_wake_turn_message(subagent_id).await)
@@ -3003,7 +3004,7 @@ impl SessionActor {
                     "loop_index": loop_index,
                 })),
             );
-            let mut request = request;
+            let mut request = self.apply_replay_projection(request);
             request.x_grok_session_id = Some(self.session_info.id.to_string());
             request.x_grok_turn_idx =
                 Some(self.chat_state_handle.get_prompt_index().await.to_string());

@@ -788,6 +788,9 @@ pub(crate) struct SessionActor {
     /// Actor-based chat state handle; manages conversation, tokens, timing, and persistence.
     /// Also stores credentials (api_key, optional extra access key, client_version) opaquely.
     pub(crate) chat_state_handle: xai_chat_state::ChatStateHandle,
+    /// Session-local origin tracking; canonical reasoning remains untouched.
+    pub(crate) replay_projection:
+        std::cell::RefCell<crate::session::replay_projection::SessionReplayProjection>,
     /// Current running prompt/turn id, shared with SessionHandle.
     pub(crate) current_prompt_id: std::sync::Arc<std::sync::Mutex<Option<String>>>,
     pub(crate) active_work: std::sync::Arc<std::sync::atomic::AtomicUsize>,
@@ -2026,6 +2029,9 @@ mod media_gen_batch_limit_tests;
 #[cfg(test)]
 #[path = "acp_session_tests/memory_config_tests.rs"]
 mod memory_config_tests;
+#[cfg(test)]
+#[path = "acp_session_tests/model_switch_replay_tests.rs"]
+mod model_switch_replay_tests;
 #[cfg(test)]
 #[path = "acp_session_tests/parallel_dispatch_tests.rs"]
 mod parallel_dispatch_tests;

@@ -1656,6 +1656,7 @@ fn config_only_model_switch(
         sampling_config,
         use_concise: false,
         is_family_switch: false,
+        replay: None,
         apply_prompt_override: false,
         skip_prompt_rewrite: true,
         auto_compact_threshold_percent: 85,

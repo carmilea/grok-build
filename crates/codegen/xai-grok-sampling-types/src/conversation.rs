@@ -158,6 +158,8 @@ pub enum SyntheticReason {
     /// Human-authored text relayed from a parent session. Stays a `User` item.
     /// Reserved ahead of its producer so shipped readers classify it before anything writes it; today it shares [`Self::AgentMessage`].
     ParentHumanMessage,
+    /// Plain-context reasoning handoff written once at a cross-family model switch.
+    ModelSwitchHandoff,
     /// The startup `<user_info>` / rules / VCS-status prefix inserted after the primary prompt.
     /// Reserved ahead of its producer; today the prefix is an untagged `Human` item that the legacy turn walkers skip by position.
     SessionPrefix,
@@ -213,7 +215,8 @@ impl SyntheticReason {
             | Self::Interjection
             | Self::GoalSummary
             | Self::StopHookFeedback
-            | Self::WorkingDirectorySwitch => false,
+            | Self::WorkingDirectorySwitch
+            | Self::ModelSwitchHandoff => false,
         }
     }
 }

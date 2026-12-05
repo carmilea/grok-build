@@ -103,6 +103,7 @@ async fn create_test_actor(
         delivery_tools: std::cell::RefCell::new(Vec::new()),
         attach_non_interactive: std::rc::Rc::new(std::cell::Cell::new(false)),
         chat_state_handle,
+        replay_projection: Default::default(),
         current_prompt_id: std::sync::Arc::new(std::sync::Mutex::new(None)),
         active_work: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         pending_interactions: std::sync::Arc::new(std::sync::Mutex::new(
@@ -912,6 +913,7 @@ async fn family_switch_compacts_lossy_with_new_model() {
                     sampling_config: switch_target_config("new-model", server.url()),
                     use_concise: false,
                     is_family_switch: true,
+                    replay: None,
                     apply_prompt_override: false,
                     skip_prompt_rewrite: true,
                     auto_compact_threshold_percent: 85,
