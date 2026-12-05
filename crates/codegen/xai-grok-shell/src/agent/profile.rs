@@ -441,6 +441,7 @@ pub struct ResolvedProfile {
     pub mode: Option<String>,
     pub execution_profile: ResolvedExecutionProfile,
     pub roles: BTreeMap<ModelRole, ResolvedRole>,
+    pub assignments: RolesConfig,
     pub behavior: Option<String>,
     pub compaction: Option<String>,
     pub memory: bool,
@@ -596,6 +597,7 @@ impl ResolvedProfile {
             outside_voice: resolved_mode.outside_voice.clone(),
             execution_profile,
             roles: resolved_roles,
+            assignments: effective_roles,
             behavior,
         })
     }

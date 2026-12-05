@@ -755,6 +755,10 @@ pub struct Config {
     /// `[auto_mode]` section: Auto permission-mode configuration. See [`AutoModeConfig`].
     #[serde(default)]
     pub auto_mode: AutoModeConfig,
+    #[serde(default, skip_serializing)]
+    pub turn_summary: crate::util::config::TurnSummaryConfig,
+    #[serde(default, skip_serializing)]
+    pub session_recap: crate::util::config::SessionRecapConfig,
     /// Declared so documented sampling keys are not reported as unrecognized.
     #[serde(default)]
     pub prompt_suggestions: crate::util::config::PromptSuggestConfig,
@@ -1161,6 +1165,8 @@ impl Default for Config {
             long_reasoning_reminder: crate::util::config::LongReasoningReminderSettings::default(),
             worktree: WorktreeConfigSection::default(),
             auto_mode: AutoModeConfig::default(),
+            turn_summary: crate::util::config::TurnSummaryConfig::default(),
+            session_recap: crate::util::config::SessionRecapConfig::default(),
             prompt_suggestions: crate::util::config::PromptSuggestConfig::default(),
             file_acceleration: xai_grok_config_types::FileAccelerationConfig::default(),
             feature_values: BTreeMap::new(),
@@ -1413,6 +1419,81 @@ impl Config {
                 .image_description
                 .clone()
                 .map(RoleAssignment::Inherit);
+        }
+        if roles.turn_summary.is_none()
+            && let Some(model) = self.turn_summary.model.clone()
+        {
+            roles.turn_summary = Some(RoleAssignment::Detailed {
+                model,
+                effort: self.turn_summary.reasoning_effort,
+                agent_type: None,
+            });
+        }
+        if roles.session_recap.is_none()
+            && let Some(model) = self.session_recap.model.clone()
+        {
+            roles.session_recap = Some(RoleAssignment::Detailed {
+                model,
+                effort: self.session_recap.reasoning_effort,
+                agent_type: None,
+            });
+        }
+        if roles.prompt_suggestion.is_none() {
+            roles.prompt_suggestion = self
+                .models
+                .prompt_suggestion
+                .clone()
+                .map(RoleAssignment::Inherit);
+        }
+        if roles.fork_secondary.is_none() && !self.ui.fork_secondary_model.trim().is_empty() {
+            roles.fork_secondary = Some(RoleAssignment::Inherit(
+                self.ui.fork_secondary_model.clone(),
+            ));
+        }
+        if roles.classifier.is_none()
+            && let Some(model) = self.auto_mode.classifier_model.clone()
+        {
+            roles.classifier = Some(RoleAssignment::Detailed {
+                model,
+                effort: self.auto_mode.reasoning_effort,
+                agent_type: None,
+            });
+        }
+        if roles.memory.is_none()
+            && let Some(model) = self
+                .compaction
+                .memory_flush
+                .as_ref()
+                .and_then(|flush| flush.flush_model.clone())
+        {
+            roles.memory = Some(RoleAssignment::Inherit(model));
+        }
+        for (name, model) in &self.subagents.models {
+            roles
+                .agents
+                .entry(name.clone())
+                .or_insert_with(|| RoleAssignment::Inherit(model.clone()));
+        }
+        if roles.strategist.is_none()
+            && let Some(strategist) = self.goal.strategist_model.as_ref()
+        {
+            roles.strategist = Some(RoleAssignment::Detailed {
+                model: strategist.model.clone(),
+                effort: None,
+                agent_type: Some(strategist.agent_type.clone()),
+            });
+        }
+        if roles.skeptics.is_empty() {
+            roles.skeptics = self
+                .goal
+                .skeptic_models
+                .iter()
+                .map(|skeptic| RoleAssignment::Detailed {
+                    model: skeptic.model.clone(),
+                    effort: None,
+                    agent_type: Some(skeptic.agent_type.clone()),
+                })
+                .collect();
         }
         if roles.planner.is_none()
             && let Some(planner) = self.goal.planner_model.as_ref()
