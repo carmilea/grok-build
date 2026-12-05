@@ -10,10 +10,48 @@ pub async fn emit_session_header(
     config: &xai_grok_shell::agent::config::Config,
     cwd: &std::path::Path,
 ) {
+    let current_version = xai_grok_version::VERSION;
+    let previous_version = crate::app::start_splash::last_run_version();
+    crate::app::start_splash::record_last_run_version(current_version);
     if config.cli.quiet_startup == Some(true) {
         return;
     }
-    eprintln!("Grokzilla {}", xai_grok_version::VERSION);
+    let theme = crate::theme::Theme::current();
+    if crate::theme::color_support::get() == crate::theme::color_support::ColorLevel::None {
+        eprintln!("Grokzilla {current_version}");
+    } else if let ratatui::style::Color::Rgb(red, green, blue) = theme.accent_model {
+        use std::io::Write as _;
+        let mut stderr = std::io::stderr();
+        let _ = crossterm::queue!(
+            stderr,
+            crossterm::style::SetForegroundColor(crossterm::style::Color::Rgb {
+                r: red,
+                g: green,
+                b: blue,
+            })
+        );
+        let _ = write!(stderr, "Grokzilla {current_version}");
+        let _ = crossterm::queue!(stderr, crossterm::style::ResetColor);
+        let _ = writeln!(stderr);
+    } else {
+        eprintln!("Grokzilla {current_version}");
+    }
+    if previous_version.as_deref() != Some(current_version) {
+        let cached = xai_grok_shell::util::changelog::ChangelogManager::new().cached();
+        let bullets = xai_grok_shell::util::changelog::bullets_from_entries(
+            cached.entries.as_deref().unwrap_or_default(),
+            3,
+        );
+        if !bullets.is_empty() {
+            eprintln!(
+                "since {}:",
+                previous_version.as_deref().unwrap_or("first run")
+            );
+            for bullet in bullets {
+                eprintln!("  • {bullet}");
+            }
+        }
+    }
     match config.resolve_profile() {
         Ok(profile) => {
             if let Some(primary) = profile

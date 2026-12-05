@@ -26,7 +26,7 @@ mod jemalloc_malloc_conf {
     static MALLOC_CONF: MallocConfPtr = MallocConfPtr(CONF.as_ptr());
 }
 use anyhow::Result;
-use std::io::Write;
+use std::io::{IsTerminal as _, Write};
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
 use tokio_util::sync::CancellationToken;
@@ -2409,6 +2409,15 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
                 base_url,
                 devbox,
             } => {
+                if provider.is_none() && !oauth && !device_auth && std::io::stdin().is_terminal() {
+                    match xai_grok_pager::api_key_login::run_interactive().await? {
+                        xai_grok_pager::api_key_login::InteractiveLoginChoice::Stored
+                        | xai_grok_pager::api_key_login::InteractiveLoginChoice::Cancelled => {
+                            return Ok(());
+                        }
+                        xai_grok_pager::api_key_login::InteractiveLoginChoice::OAuth => {}
+                    }
+                }
                 if let Some(provider) = provider {
                     return xai_grok_pager::api_key_login::run(
                         xai_grok_pager::api_key_login::ProviderLoginOptions {

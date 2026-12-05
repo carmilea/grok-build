@@ -3,7 +3,16 @@
 use std::io::{IsTerminal, Read as _, Write as _};
 
 use anyhow::{Context, Result, bail};
-use xai_grok_login::provider_api_key::{KeyValidation, ProviderApiKeySpec, store_provider_api_key};
+use xai_grok_login::provider_api_key::{
+    KeyValidation, ProviderApiKeySpec, builtin_provider_ids, store_provider_api_key,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InteractiveLoginChoice {
+    Stored,
+    OAuth,
+    Cancelled,
+}
 
 pub struct ProviderLoginOptions {
     pub provider: String,
@@ -39,6 +48,58 @@ pub async fn run(options: ProviderLoginOptions) -> Result<()> {
         read_masked_api_key(&spec.display_name)?
     };
     login_with_key(&spec, &api_key).await
+}
+
+pub async fn run_interactive() -> Result<InteractiveLoginChoice> {
+    if !std::io::stdin().is_terminal() {
+        return Ok(InteractiveLoginChoice::OAuth);
+    }
+    eprintln!("Sign in to Grokzilla");
+    eprintln!("  1. Sign in with xAI (browser)");
+    eprintln!("  2. Use an API key");
+    match prompt_plain("Choose [1-2, blank cancels]: ")?.as_deref() {
+        Some("1") => Ok(InteractiveLoginChoice::OAuth),
+        Some("2") => run_provider_picker().await,
+        _ => Ok(InteractiveLoginChoice::Cancelled),
+    }
+}
+
+pub async fn run_provider_picker() -> Result<InteractiveLoginChoice> {
+    eprintln!("API key provider:");
+    for (index, provider) in builtin_provider_ids().iter().enumerate() {
+        eprintln!("  {}. {provider}", index + 1);
+    }
+    let custom = builtin_provider_ids().len() + 1;
+    eprintln!("  {custom}. Custom OpenAI-compatible");
+    let Some(answer) = prompt_plain("Choose a provider (blank cancels): ")? else {
+        return Ok(InteractiveLoginChoice::Cancelled);
+    };
+    let index = answer
+        .parse::<usize>()
+        .ok()
+        .filter(|index| *index >= 1 && *index <= custom);
+    let Some(index) = index else {
+        bail!("invalid provider selection");
+    };
+    let provider = if index == custom {
+        prompt_plain("Provider id: ")?.unwrap_or_default()
+    } else {
+        builtin_provider_ids()
+            .get(index - 1)
+            .expect("validated provider index")
+            .to_string()
+    };
+    if provider.is_empty() {
+        return Ok(InteractiveLoginChoice::Cancelled);
+    }
+    run(ProviderLoginOptions {
+        provider,
+        base_url: None,
+        model: None,
+        api_key_stdin: false,
+    })
+    .await?;
+    Ok(InteractiveLoginChoice::Stored)
 }
 
 async fn login_with_key(spec: &ProviderApiKeySpec, api_key: &str) -> Result<()> {

@@ -475,13 +475,23 @@ fn render_meter(buf: &mut Buffer, area: Rect, percent: u8, theme: &Theme) {
 }
 
 fn render_live_strip(buf: &mut Buffer, area: Rect, state: &mut SettingsModalState, theme: &Theme) {
+    let has_provider_keys = !state.options.live.provider_keys.is_empty();
     let panels = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(29),
-            Constraint::Percentage(31),
-            Constraint::Percentage(40),
-        ])
+        .constraints(if has_provider_keys {
+            vec![
+                Constraint::Percentage(24),
+                Constraint::Percentage(24),
+                Constraint::Percentage(26),
+                Constraint::Percentage(26),
+            ]
+        } else {
+            vec![
+                Constraint::Percentage(29),
+                Constraint::Percentage(31),
+                Constraint::Percentage(40),
+            ]
+        })
         .split(area);
     if let Some(&context) = panels.first() {
         state.options.context_rect = context;
@@ -513,14 +523,35 @@ fn render_live_strip(buf: &mut Buffer, area: Rect, state: &mut SettingsModalStat
         block.render(roles, buf);
         let live = &state.options.live;
         let model = live.primary_model.as_deref().unwrap_or("primary");
-        write_line(
-            buf,
-            inner,
-            Line::from(format!(
+        let usage = if let Some(ticks) = live.cost_usd_ticks {
+            format!(
+                "{model} {}  other roles {}  ${:.4}",
+                live.primary_tokens,
+                live.other_role_tokens,
+                xai_grok_shell::extensions::notification::ticks_to_usd(ticks)
+            )
+        } else {
+            format!(
                 "{model} {}  other roles {}",
                 live.primary_tokens, live.other_role_tokens
-            )),
-        );
+            )
+        };
+        write_line(buf, inner, Line::from(usage));
+    }
+    if let Some(&keys) = panels.get(3) {
+        let block = panel_block("⁶ API keys", theme.accent_verify, false, theme);
+        let inner = block.inner(keys);
+        block.render(keys, buf);
+        let live = &state.options.live;
+        let text = if let Some(selected) = live.provider_keys.get(live.selected_provider_key) {
+            format!(
+                "{} ••••{}  Shift-K next · x remove",
+                selected.provider, selected.suffix
+            )
+        } else {
+            "no stored provider keys".to_owned()
+        };
+        write_line(buf, inner, Line::from(text));
     }
 }
 

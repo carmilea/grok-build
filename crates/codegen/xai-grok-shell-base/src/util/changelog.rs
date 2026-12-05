@@ -71,6 +71,11 @@ impl ChangelogManager {
         }
     }
 
+    /// Read only the current on-disk cache. Startup uses this to avoid adding network I/O.
+    pub fn cached(&self) -> Changelog {
+        Self::from_env_home().fetch_with(true, CHANGELOG_BASE)
+    }
+
     /// Fetch both markdown and JSON changelogs for the current version. Each format is fetched independently (CDN, 3 s timeout) and cached to disk, falling back to the cached copy on failure.
     /// Either field may be `None` if offline with no cache. When `GROK_CHANGELOG_OFFLINE` is set (PTY / integration tests), the CDN is skipped and only the disk cache is read.
     /// JSON is cached only after a successful parse; the markdown cache is write-through since it's consumed as raw text.

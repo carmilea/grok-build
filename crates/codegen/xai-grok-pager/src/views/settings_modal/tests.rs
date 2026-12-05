@@ -7799,6 +7799,7 @@ fn make_options_state() -> SettingsModalState {
         primary_tokens: 12_345,
         other_role_tokens: 678,
         primary_model: Some("grok-4".to_string()),
+        ..super::OptionsLiveStrip::default()
     });
     state
 }

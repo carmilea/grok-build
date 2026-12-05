@@ -8,6 +8,7 @@ use crate::theme::color_support::{self, ColorLevel};
 
 pub(crate) const SPLASH_DURATION: Duration = Duration::from_millis(1200);
 const VERSION_FILE: &str = "splash-version";
+const LAST_RUN_VERSION_FILE: &str = "last-run-version";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum SplashMode {
@@ -167,6 +168,18 @@ fn read_version_at(path: &std::path::Path) -> Option<String> {
 
 pub(crate) fn record_splash_version(version: &str) {
     write_version_at(&version_path(), version);
+}
+
+pub(crate) fn last_run_version() -> Option<String> {
+    read_version_at(&version_path_for(LAST_RUN_VERSION_FILE))
+}
+
+pub(crate) fn record_last_run_version(version: &str) {
+    write_version_at(&version_path_for(LAST_RUN_VERSION_FILE), version);
+}
+
+fn version_path_for(name: &str) -> std::path::PathBuf {
+    xai_grok_shell::util::grok_home::grok_home().join(name)
 }
 
 fn write_version_at(path: &std::path::Path, version: &str) {

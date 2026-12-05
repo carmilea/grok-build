@@ -135,12 +135,98 @@ fn headless_without_credentials_prints_both_login_choices() {
         .env("GROK_DISABLE_AUTOUPDATER", "1")
         .env_remove("XAI_API_KEY")
         .env_remove("GROK_CODE_XAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("MOONSHOT_API_KEY")
+        .env_remove("GEMINI_API_KEY")
+        .env_remove("DEEPSEEK_API_KEY")
+        .env_remove("H2O_API_KEY")
         .output()
         .unwrap();
-    assert!(!output.status.success());
+    assert!(
+        !output.status.success(),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains("No model has usable credentials"), "{error}");
     assert!(error.contains("gz login --provider <id> --api-key-stdin"));
+}
+
+#[cfg(unix)]
+#[test]
+fn interactive_provider_picker_masks_key_and_never_echoes_secret() {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let home = tempfile::tempdir().unwrap();
+    let (url, server) = validation_server(200);
+    let pty = portable_pty::native_pty_system()
+        .openpty(portable_pty::PtySize::default())
+        .unwrap();
+    let mut command = portable_pty::CommandBuilder::new(env!("CARGO_BIN_EXE_gz"));
+    command.arg("login");
+    command.env("GROK_HOME", home.path());
+    command.env("NO_COLOR", "1");
+    command.env("GROK_DISABLE_AUTOUPDATER", "1");
+    let mut child = pty.slave.spawn_command(command).unwrap();
+    drop(pty.slave);
+    let mut reader = pty.master.try_clone_reader().unwrap();
+    let mut writer = pty.master.take_writer().unwrap();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = [0_u8; 4096];
+        while let Ok(size) = reader.read(&mut bytes) {
+            if size == 0 || tx.send(bytes[..size].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut transcript = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !String::from_utf8_lossy(&transcript).contains("Use an API key") {
+        assert!(Instant::now() < deadline, "provider menu timed out");
+        if let Ok(chunk) = rx.recv_timeout(Duration::from_millis(100)) {
+            transcript.extend(chunk);
+        }
+    }
+    writer
+        .write_all(format!("2\r3\r{url}\r\r").as_bytes())
+        .unwrap();
+    writer.flush().unwrap();
+    while !String::from_utf8_lossy(&transcript).contains("API key for OpenAI") {
+        assert!(Instant::now() < deadline, "masked prompt timed out");
+        if let Ok(chunk) = rx.recv_timeout(Duration::from_millis(100)) {
+            transcript.extend(chunk);
+        }
+    }
+    writer.write_all(b"picker-pty-secret\r").unwrap();
+    writer.flush().unwrap();
+    while child.try_wait().unwrap().is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "picker login timed out: {}",
+            String::from_utf8_lossy(&transcript)
+        );
+        while let Ok(chunk) = rx.try_recv() {
+            transcript.extend(chunk);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    while let Ok(chunk) = rx.try_recv() {
+        transcript.extend(chunk);
+    }
+    let transcript = String::from_utf8_lossy(&transcript);
+    assert!(child.wait().unwrap().success(), "{transcript}");
+    server.join().unwrap();
+    assert!(transcript.contains("Sign in with xAI"), "{transcript}");
+    assert!(transcript.contains("API key provider:"), "{transcript}");
+    assert!(transcript.contains("API key for OpenAI"), "{transcript}");
+    assert!(!transcript.contains("picker-pty-secret"), "{transcript}");
+    assert!(transcript.contains("ending in cret"), "{transcript}");
+    let auth = std::fs::read_to_string(home.path().join("auth.json")).unwrap();
+    assert!(auth.contains("picker-pty-secret"));
 }
 
 #[cfg(unix)]

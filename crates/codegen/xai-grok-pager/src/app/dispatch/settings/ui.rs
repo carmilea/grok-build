@@ -167,7 +167,26 @@ fn options_live_strip(
         primary_model: agent.session.models.current_model_name(),
         ..crate::views::settings_modal::OptionsLiveStrip::default()
     };
-    let path = xai_grokzilla_state::default_db_path(&xai_grok_shell::util::grok_home::grok_home());
+    let home = xai_grok_shell::util::grok_home::grok_home();
+    live.provider_keys = xai_grok_login::provider_api_key::stored_provider_ids(&home)
+        .into_iter()
+        .filter_map(|provider| {
+            let key = xai_grok_login::provider_api_key::read_provider_api_key(&home, &provider)?;
+            let suffix = if key.chars().count() <= 4 {
+                "****".to_owned()
+            } else {
+                key.chars()
+                    .rev()
+                    .take(4)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect()
+            };
+            Some(crate::views::settings_modal::ProviderKeyDisplay { provider, suffix })
+        })
+        .collect();
+    let path = xai_grokzilla_state::default_db_path(&home);
     if !path.is_file() {
         return live;
     }
@@ -189,6 +208,7 @@ fn options_live_strip(
         live.cache_history = vec![percent];
     }
     live.primary_tokens = usage.input_tokens.saturating_add(usage.output_tokens);
+    live.cost_usd_ticks = usage.cost_usd_ticks;
     if let Ok(attempts) = reader.recent_usage_blocking(since, 24) {
         if !attempts.is_empty() {
             live.primary_tokens = 0;

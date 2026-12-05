@@ -297,6 +297,7 @@ fn test_app() -> AppView {
         pending_screen_mode_switch: None,
         pending_effects: Vec::new(),
         pending_editor: None,
+        pending_api_key_login: false,
         pending_pager_path: None,
         pending_pager_ansi: false,
         minimal_state: crate::minimal_api::MinimalState::default(),

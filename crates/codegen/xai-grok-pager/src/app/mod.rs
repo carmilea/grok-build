@@ -70,7 +70,7 @@ mod queue_edit;
 mod reader_thread;
 pub(crate) mod screen_mode_relaunch;
 mod session_load_barrier;
-mod start_splash;
+pub(crate) mod start_splash;
 mod startup_failure;
 use reader_thread::ReaderThread;
 pub mod signal_handler;

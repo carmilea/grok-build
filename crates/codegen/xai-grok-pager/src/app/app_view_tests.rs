@@ -313,6 +313,7 @@ pub(crate) fn test_app() -> AppView {
         pending_screen_mode_switch: None,
         pending_effects: Vec::new(),
         pending_editor: None,
+        pending_api_key_login: false,
         pending_pager_path: None,
         pending_pager_ansi: false,
         minimal_state: crate::minimal_api::MinimalState::default(),
@@ -4855,6 +4856,14 @@ fn welcome_pending_l_triggers_login() {
     app.welcome_prompt_focused = false;
     let outcome = app.handle_input(&key_event(KeyCode::Char('l'), KeyModifiers::NONE));
     assert!(matches!(outcome, InputOutcome::Action(Action::Login)));
+}
+#[test]
+fn welcome_pending_a_triggers_api_key_login() {
+    let mut app = test_app();
+    app.auth_state = AuthState::Pending { error: None };
+    app.welcome_prompt_focused = false;
+    let outcome = app.handle_input(&key_event(KeyCode::Char('a'), KeyModifiers::NONE));
+    assert!(matches!(outcome, InputOutcome::Action(Action::ApiKeyLogin)));
 }
 #[test]
 fn welcome_pending_enter_triggers_login() {

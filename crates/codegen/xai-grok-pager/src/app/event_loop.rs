@@ -771,15 +771,45 @@ fn run_pending_suspends(
 ) -> anyhow::Result<()> {
     let editor_pending = app.pending_editor.is_some();
     let pager_pending = app.pending_pager_path.is_some();
+    let api_key_login_pending = app.pending_api_key_login;
     suspend_wait_reports.reset_missing(editor_pending, pager_pending);
     if !suspend_retry_ready(*suspend_retry_after, Instant::now()) {
         return Ok(());
     }
-    if !editor_pending && !pager_pending {
+    if !editor_pending && !pager_pending && !api_key_login_pending {
         *suspend_retry_after = None;
         return Ok(());
     }
     *suspend_retry_after = None;
+    if app.pending_api_key_login {
+        app.pending_api_key_login = false;
+        let mut result = Ok(crate::api_key_login::InteractiveLoginChoice::Cancelled);
+        let moved_cursor = match suspend_for_child(
+            app.screen_mode,
+            terminal,
+            input_paused,
+            reader_parked,
+            input_rx,
+            || {
+                result = tokio::task::block_in_place(|| {
+                    tokio::runtime::Handle::current()
+                        .block_on(crate::api_key_login::run_provider_picker())
+                });
+            },
+        ) {
+            Ok(moved_cursor) => moved_cursor,
+            Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
+                app.pending_api_key_login = true;
+                *suspend_retry_after = Some(Instant::now() + SUSPEND_RETRY_DELAY);
+                return Ok(());
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let effects = super::dispatch::finish_api_key_login(app, result);
+        app.pending_effects.extend(effects);
+        restore_after_child(terminal, app.screen_mode, moved_cursor);
+        presenter.request_presentation(app, terminal, true);
+    }
     if let Some(request) = app.pending_editor.take() {
         let retry_request = request.clone();
         match crate::app::external_editor::prepare(app, request) {
@@ -2089,7 +2119,10 @@ pub(crate) async fn run(
                 None => std::future::pending().await,
             }
         };
-        let suspend_retry_at = if app.pending_editor.is_some() || app.pending_pager_path.is_some() {
+        let suspend_retry_at = if app.pending_editor.is_some()
+            || app.pending_pager_path.is_some()
+            || app.pending_api_key_login
+        {
             suspend_retry_after
         } else {
             None

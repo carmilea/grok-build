@@ -646,8 +646,12 @@ pub enum Action {
     Logout,
     /// Log out and immediately start a new login flow.
     SwitchAccount,
+    /// Show xAI and provider API-key login choices.
+    LoginMenu,
     /// User pressed login on the welcome screen.
     Login,
+    /// Store a provider API key through the masked terminal flow.
+    ApiKeyLogin,
     /// Cancel an in-progress login that was started from inside a session (`/login` or a 401 re-auth prompt) and return to the previous view.
     /// Distinct from `Quit`: abandoning a mid-session re-auth must not exit the app or lose the open session.
     CancelLogin,

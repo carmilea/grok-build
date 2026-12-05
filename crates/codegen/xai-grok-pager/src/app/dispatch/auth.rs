@@ -12,6 +12,67 @@ use crate::scrollback::block::RenderBlock;
 use crate::scrollback::blocks::SessionEvent;
 use xai_grok_config::Capability;
 
+/// Show both sign-in choices without starting either flow.
+pub(super) fn dispatch_login_menu(app: &mut AppView) -> Vec<Effect> {
+    if refuse_withheld(app, Capability::AccountLogin) {
+        return vec![];
+    }
+    if !matches!(app.active_view, ActiveView::Welcome) {
+        app.auth_return_view = Some(app.active_view);
+        show_welcome(app);
+    }
+    app.auth_state = AuthState::Pending { error: None };
+    app.welcome_prompt_focused = false;
+    vec![]
+}
+
+/// Open the provider picker after the event loop's next safe terminal handoff.
+pub(super) fn dispatch_api_key_login(app: &mut AppView) -> Vec<Effect> {
+    if refuse_withheld(app, Capability::AccountLogin) {
+        return vec![];
+    }
+    if !matches!(app.active_view, ActiveView::Welcome) {
+        app.auth_return_view = Some(app.active_view);
+        show_welcome(app);
+    }
+    app.pending_api_key_login = true;
+    vec![]
+}
+
+/// Complete the terminal-owned provider login only after validation and durable storage succeeded.
+pub(crate) fn finish_api_key_login(
+    app: &mut AppView,
+    result: anyhow::Result<crate::api_key_login::InteractiveLoginChoice>,
+) -> Vec<Effect> {
+    use crate::api_key_login::InteractiveLoginChoice;
+    match result {
+        Ok(InteractiveLoginChoice::Stored) => {
+            app.is_api_key_auth = true;
+            app.usage_visible = false;
+            app.auth_state = AuthState::Done;
+            app.welcome_prompt_focused = true;
+            if let Some(return_view) = app.auth_return_view.take() {
+                restore_auth_return_view(app, return_view);
+            }
+            let mut effects = dispatch(Action::RequestBundleStatus, app);
+            if app.session_startup_allowed() {
+                effects.extend(drain_startup_actions(app));
+            }
+            effects
+        }
+        Ok(InteractiveLoginChoice::Cancelled | InteractiveLoginChoice::OAuth) => {
+            app.auth_state = AuthState::Pending { error: None };
+            vec![]
+        }
+        Err(error) => {
+            app.auth_state = AuthState::Pending {
+                error: Some(format!("API-key login failed: {error}")),
+            };
+            vec![]
+        }
+    }
+}
+
 /// `/logout`: ask the shell to clear auth, then return to the login screen.
 pub(super) fn dispatch_logout(app: &mut AppView) -> Vec<Effect> {
     if refuse_withheld(app, Capability::AccountLogin) {

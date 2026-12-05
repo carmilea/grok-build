@@ -3,6 +3,18 @@
 use super::*;
 
 #[test]
+fn slash_login_menu_offers_api_key_without_starting_oauth() {
+    let mut app = test_app_with_agent();
+    let effects = dispatch(Action::LoginMenu, &mut app);
+    assert!(effects.is_empty());
+    assert!(matches!(app.active_view, ActiveView::Welcome));
+    assert!(matches!(app.auth_state, AuthState::Pending { .. }));
+    assert!(app.auth_return_view.is_some());
+    assert!(dispatch(Action::ApiKeyLogin, &mut app).is_empty());
+    assert!(app.pending_api_key_login);
+}
+
+#[test]
 fn cta_mcps_loaded_needs_auth_opens_modal_and_seeds() {
     use crate::app::agent_view::CtaPhase;
     use crate::views::extensions_modal::{ExtensionsTab, TabDataState};

@@ -37,6 +37,12 @@ pub(super) enum PanelAction {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProviderKeyDisplay {
+    pub provider: String,
+    pub suffix: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OptionsLiveStrip {
     pub context_percent: Option<u8>,
     pub cache_percent: Option<u8>,
@@ -44,6 +50,9 @@ pub struct OptionsLiveStrip {
     pub primary_tokens: u64,
     pub other_role_tokens: u64,
     pub primary_model: Option<String>,
+    pub provider_keys: Vec<ProviderKeyDisplay>,
+    pub selected_provider_key: usize,
+    pub cost_usd_ticks: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -253,6 +262,30 @@ fn perform_action(state: &mut SettingsModalState, action: PanelAction) -> Settin
     }
 }
 
+fn remove_selected_provider_key(state: &mut SettingsModalState, home: &std::path::Path) {
+    let Some(selected) = state
+        .options
+        .live
+        .provider_keys
+        .get(state.options.live.selected_provider_key)
+    else {
+        return;
+    };
+    let provider = selected.provider.clone();
+    if xai_grok_login::provider_api_key::clear_provider_api_key(home, &provider).is_ok() {
+        state
+            .options
+            .live
+            .provider_keys
+            .remove(state.options.live.selected_provider_key);
+        state.options.live.selected_provider_key = state
+            .options
+            .live
+            .selected_provider_key
+            .min(state.options.live.provider_keys.len().saturating_sub(1));
+    }
+}
+
 pub(super) fn handle_options_key(
     state: &mut SettingsModalState,
     key: &KeyEvent,
@@ -273,6 +306,17 @@ pub(super) fn handle_options_key(
     };
     if let Some(action) = action {
         return Some(perform_action(state, action));
+    }
+    if matches!(key.code, KeyCode::Char('K')) && !state.options.live.provider_keys.is_empty() {
+        state.options.live.selected_provider_key =
+            (state.options.live.selected_provider_key + 1) % state.options.live.provider_keys.len();
+        return Some(SettingsKeyOutcome::Changed);
+    }
+    if matches!(key.code, KeyCode::Delete | KeyCode::Char('x'))
+        && state.options.live.selected_provider_key < state.options.live.provider_keys.len()
+    {
+        remove_selected_provider_key(state, &xai_grok_shell::util::grok_home::grok_home());
+        return Some(SettingsKeyOutcome::Changed);
     }
     if key.code == KeyCode::Esc && (state.options.toml_preview || state.options.menu_open) {
         state.options.toml_preview = false;
@@ -414,4 +458,52 @@ pub(super) fn handle_options_mouse(
 
 pub(super) fn clear_options_geometry(state: &mut SettingsModalState) {
     state.options.reset_geometry();
+}
+
+#[cfg(test)]
+mod provider_key_tests {
+    use super::*;
+
+    #[test]
+    fn credential_state_contains_only_last_four_and_removal_preserves_other_scopes() {
+        let home = tempfile::tempdir().unwrap();
+        xai_grok_login::provider_api_key::store_provider_api_key(
+            home.path(),
+            "openai",
+            "options-full-secret",
+        )
+        .unwrap();
+        xai_grok_login::provider_api_key::store_provider_api_key(
+            home.path(),
+            "anthropic",
+            "keep-anthropic-secret",
+        )
+        .unwrap();
+        let mut state = SettingsModalState::new(
+            std::sync::Arc::new(crate::settings::SettingsRegistry::defaults()),
+            Default::default(),
+            Default::default(),
+        );
+        state.enable_options_panel(OptionsLiveStrip {
+            provider_keys: vec![ProviderKeyDisplay {
+                provider: "openai".to_owned(),
+                suffix: "cret".to_owned(),
+            }],
+            ..OptionsLiveStrip::default()
+        });
+        let debug = format!("{:?}", state.options.live);
+        assert!(debug.contains("cret"));
+        assert!(!debug.contains("options-full-secret"));
+        remove_selected_provider_key(&mut state, home.path());
+        assert!(state.options.live.provider_keys.is_empty());
+        assert!(
+            xai_grok_login::provider_api_key::read_provider_api_key(home.path(), "openai")
+                .is_none()
+        );
+        assert_eq!(
+            xai_grok_login::provider_api_key::read_provider_api_key(home.path(), "anthropic")
+                .as_deref(),
+            Some("keep-anthropic-secret")
+        );
+    }
 }
