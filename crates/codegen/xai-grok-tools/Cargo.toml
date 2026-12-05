@@ -22,6 +22,8 @@ xai-grok-permission-rules = { workspace = true }
 xai-grok-extra-ca = { workspace = true }
 xai-grok-feedback = { workspace = true }
 xai-grok-tools-api = { path = "../xai-grok-tools-api" }
+xai-grok-swarm = { path = "../xai-grok-swarm" }
+xai-grokzilla-state = { path = "../xai-grokzilla-state" }
 xai-grok-workspace-types = { path = "../xai-grok-workspace-types" }
 xai-grok-version = { workspace = true }
 xai-interjection-core = { workspace = true }

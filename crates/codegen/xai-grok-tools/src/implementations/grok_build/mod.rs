@@ -32,6 +32,7 @@ pub mod search_replace;
 pub mod send_feedback;
 pub mod send_subagent_message;
 pub(crate) mod storage;
+pub mod swarm_board;
 pub mod task;
 pub mod task_output;
 pub mod todo;
@@ -67,6 +68,9 @@ pub use search_replace::SearchReplaceTool;
 pub use send_feedback::{SEND_FEEDBACK_TOOL_NAME, SendFeedbackTool};
 pub use send_subagent_message::{
     SEND_SUBAGENT_MESSAGE_TOOL_NAME, SendSubagentMessageDisposition, SendSubagentMessageTool,
+};
+pub use swarm_board::{
+    SWARM_BOARD_TOOL_NAME, SwarmBoardTool, register_swarm_board, unregister_swarm_board,
 };
 pub use task::{TaskTool, is_task_tool_id};
 pub use task_output::{GetTerminalCommandOutputTool, TaskOutputTool, WaitTasksTool};

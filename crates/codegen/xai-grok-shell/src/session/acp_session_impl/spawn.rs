@@ -1792,6 +1792,25 @@ pub(crate) async fn spawn_session_actor(
         .and_then(|raw| crate::agent::config::Config::new_from_toml_cfg(&raw).ok())
         .unwrap_or_default();
     effective_config.remote_settings = remote_settings.clone();
+    if let Ok(profile) = effective_config.resolve_profile() {
+        goal_tracker
+            .lock()
+            .set_execution_profile(profile.execution_profile);
+        workflow_manager
+            .lock()
+            .await
+            .set_execution_profile(effective_config.clone());
+    }
+    crate::session::swarm::register_session(
+        session_info.id.0.to_string(),
+        effective_config.clone(),
+        tool_context
+            .subagent_event_tx
+            .clone()
+            .unwrap_or_else(|| tokio::sync::mpsc::unbounded_channel().0),
+        workflow_max_concurrent_agents,
+    )
+    .await;
     let goal_classifier_max_runs = effective_config.resolve_goal_classifier_max_runs().value;
     let goal_strategist_every = effective_config
         .resolve_goal_strategist_every(goal_classifier_max_runs)

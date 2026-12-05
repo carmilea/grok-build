@@ -659,6 +659,7 @@ fn available_commands_orders_builtins_first() {
             "feedback",
             "deep-research",
             "workflow",
+            "swarm",
             "goal",
             "loop",
             "commit",
@@ -1435,6 +1436,30 @@ fn resolve_mixed_case_workflow_launch_keeps_listing_name() {
 }
 
 #[test]
+fn swarm_launch_and_management_resolve_as_human_commands() {
+    for text in [
+        "/swarm --profile default --concurrency 2 ship it",
+        "/swarm runs",
+        "/swarm pause sw_1",
+    ] {
+        match resolve(
+            vec![text_block(text)],
+            &[],
+            all_gated(),
+            SkillSlashRewrite::default(),
+            &[],
+        )
+        .unwrap_err()
+        {
+            SlashCommandOutcome::Builtin(BuiltinAction::Swarm { input }) => {
+                assert_eq!(input, text.trim_start_matches("/swarm").trim());
+            }
+            other => panic!("expected Swarm, got {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn feedback_does_not_resolve_when_disabled() {
     // /feedback should pass through as unrecognized when the feature is off.
     assert!(
@@ -2095,6 +2120,7 @@ fn goal_objective_resolves_to_set() {
         BuiltinAction::GoalSet {
             objective,
             token_budget,
+            ..
         } => {
             assert_eq!(objective, "implement auth module");
             assert_eq!(token_budget, None);
@@ -2119,9 +2145,26 @@ fn goal_set_trailing_budget_flag_parses() {
         BuiltinAction::GoalSet {
             objective,
             token_budget,
+            ..
         } => {
             assert_eq!(objective, "implement X");
             assert_eq!(token_budget, Some(500_000));
+        }
+        other => panic!("expected GoalSet, got {}", other.command_name()),
+    }
+}
+
+#[test]
+fn goal_set_accepts_trailing_execution_profile() {
+    match resolve_goal("implement X --budget 500 --profile thorough") {
+        BuiltinAction::GoalSet {
+            objective,
+            token_budget,
+            profile,
+        } => {
+            assert_eq!(objective, "implement X");
+            assert_eq!(token_budget, Some(500));
+            assert_eq!(profile.as_deref(), Some("thorough"));
         }
         other => panic!("expected GoalSet, got {}", other.command_name()),
     }
@@ -2138,6 +2181,7 @@ fn goal_set_budget_accepts_boundary_and_extra_whitespace() {
             BuiltinAction::GoalSet {
                 objective: o,
                 token_budget,
+                ..
             } => {
                 assert_eq!(o, objective);
                 assert_eq!(token_budget, Some(budget), "for {text:?}");
@@ -2167,6 +2211,7 @@ fn goal_set_malformed_budget_stays_in_objective() {
             BuiltinAction::GoalSet {
                 objective,
                 token_budget,
+                ..
             } => {
                 assert_eq!(objective, text, "objective must be preserved verbatim");
                 assert_eq!(token_budget, None, "no budget must be parsed from {text:?}");
@@ -2186,6 +2231,7 @@ fn goal_command_name_is_goal() {
         BuiltinAction::GoalSet {
             objective: "x".into(),
             token_budget: None,
+            profile: None,
         }
         .command_name(),
         "goal"
@@ -2198,6 +2244,7 @@ fn goal_args_provided() {
         BuiltinAction::GoalSet {
             objective: "x".into(),
             token_budget: None,
+            profile: None,
         }
         .args_provided()
     );

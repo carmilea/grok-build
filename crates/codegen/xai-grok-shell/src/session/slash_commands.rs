@@ -408,9 +408,25 @@ pub(super) const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
         },
     },
     BuiltinCommand {
+        name: "swarm",
+        description: "Start a nonblocking worker/verifier swarm or manage its runs",
+        argument_hint: Some(
+            "[--profile NAME] [--concurrency N] [--agent-budget N] <task> | runs | pause|resume|stop <run>",
+        ),
+        aliases: &[],
+        model_authored_eligibility: ModelAuthoredEligibility::Denied,
+        gate: BuiltinGate::WorkflowManagement,
+        workflow_projection: WorkflowProjection::None,
+        resolve: |args| BuiltinAction::Swarm {
+            input: args.trim().to_string(),
+        },
+    },
+    BuiltinCommand {
         name: "goal",
         description: "Set, manage, or check an autonomous goal",
-        argument_hint: Some("<objective> [--budget <tokens>] | status | pause | resume | clear"),
+        argument_hint: Some(
+            "<objective> [--budget <tokens>] [--profile <name>] | status | pause | resume | clear",
+        ),
         aliases: &[],
         model_authored_eligibility: ModelAuthoredEligibility::Denied,
         gate: BuiltinGate::Goal,
@@ -423,10 +439,11 @@ pub(super) const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
                 "resume" => BuiltinAction::GoalResume,
                 "clear" => BuiltinAction::GoalClear,
                 _ => {
-                    let (objective, token_budget) = parse_goal_budget(trimmed);
+                    let (objective, token_budget, profile) = parse_goal_budget(trimmed);
                     BuiltinAction::GoalSet {
                         objective,
                         token_budget,
+                        profile,
                     }
                 }
             }
@@ -436,7 +453,22 @@ pub(super) const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
 /// Split a trailing `--budget <tokens>` flag off a `/goal` objective.
 /// Only a TRAILING, standalone flag is consumed: the flag must be its own whitespace-separated token and the value a final all-digit positive token.
 /// Anything else stays part of the objective so a goal text that merely mentions the flag is never silently mangled.
-fn parse_goal_budget(trimmed: &str) -> (String, Option<i64>) {
+fn parse_goal_budget(trimmed: &str) -> (String, Option<i64>, Option<String>) {
+    let mut profile = None;
+    let mut without_profile = trimmed.to_string();
+    if let Some((head, tail)) = trimmed.rsplit_once("--profile") {
+        let value = tail.trim();
+        if head.ends_with(char::is_whitespace)
+            && tail.starts_with(char::is_whitespace)
+            && !value.is_empty()
+            && !value.contains(char::is_whitespace)
+            && !head.trim().is_empty()
+        {
+            profile = Some(value.to_string());
+            without_profile = head.trim_end().to_string();
+        }
+    }
+    let trimmed = without_profile.as_str();
     if let Some((head, tail)) = trimmed.rsplit_once("--budget") {
         let value = tail.trim();
         let flag_is_own_token = head.ends_with(char::is_whitespace)
@@ -450,10 +482,10 @@ fn parse_goal_budget(trimmed: &str) -> (String, Option<i64>) {
             && let Ok(budget) = value.parse::<i64>()
             && budget > 0
         {
-            return (head.to_string(), Some(budget));
+            return (head.to_string(), Some(budget), profile);
         }
     }
-    (trimmed.to_string(), None)
+    (trimmed.to_string(), None, profile)
 }
 const PROMPT_COMMANDS: &[BuiltinCommand] = &[BuiltinCommand {
     name: "loop",
@@ -1369,6 +1401,7 @@ pub(super) enum BuiltinAction {
     GoalSet {
         objective: String,
         token_budget: Option<i64>,
+        profile: Option<String>,
     },
     GoalStatus,
     GoalPause,
@@ -1383,6 +1416,9 @@ pub(super) enum BuiltinAction {
     },
     WorkflowLaunch {
         name: String,
+        input: String,
+    },
+    Swarm {
         input: String,
     },
 }
@@ -1423,6 +1459,7 @@ impl BuiltinAction {
             BuiltinAction::DeepResearch { .. } => "deep-research",
             BuiltinAction::WorkflowManage { .. } => "workflow",
             BuiltinAction::WorkflowLaunch { .. } => "workflow",
+            BuiltinAction::Swarm { .. } => "swarm",
         }
     }
     pub(crate) fn args_provided(&self) -> bool {
@@ -1464,6 +1501,7 @@ impl BuiltinAction {
             BuiltinAction::DeepResearch { .. } => true,
             BuiltinAction::WorkflowManage { .. } => true,
             BuiltinAction::WorkflowLaunch { input, .. } => !input.is_empty(),
+            BuiltinAction::Swarm { input } => !input.is_empty(),
         }
     }
 }

@@ -724,8 +724,29 @@ impl SessionActor {
                     BuiltinAction::GoalSet {
                         objective,
                         token_budget,
+                        profile,
                     } => {
                         xai_grok_telemetry::session_ctx::log_event(slash_used);
+                        if profile.is_some() {
+                            match crate::session::swarm::goal_execution_profile(
+                                self.session_info.id.0.as_ref(),
+                                profile.as_deref(),
+                            )
+                            .await
+                            {
+                                Ok(profile) => self
+                                    .goal_tracker
+                                    .lock()
+                                    .set_execution_profile(profile.execution_profile),
+                                Err(error) => {
+                                    self.send_host_turn_slash_command_output(&format!(
+                                        "Could not resolve goal profile: {error}"
+                                    ))
+                                    .await;
+                                    return ok_end_turn(0, None);
+                                }
+                            }
+                        }
                         match self.setup_goal(&objective, token_budget).await {
                             GoalSetupOutcome::Inference { reminder } => {
                                 vec![text_block(reminder)]

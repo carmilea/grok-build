@@ -423,6 +423,8 @@ pub enum ProfileError {
     InvalidBehaviorOverride(String),
     #[error("invalid session_tree `{value}`; expected off, manual, or agent")]
     InvalidSessionTree { value: String },
+    #[error("invalid execution profile `{name}`: {reason}")]
+    InvalidExecutionProfile { name: String, reason: String },
 }
 
 fn inheritance_chain<T>(
@@ -496,6 +498,25 @@ impl ResolvedProfile {
             for name in profile_chain.iter().rev() {
                 execution_profile.overlay(&profiles[name]);
             }
+        }
+        if execution_profile.concurrency == 0
+            || execution_profile.concurrency > xai_workflow::MAX_PARALLEL
+        {
+            return Err(ProfileError::InvalidExecutionProfile {
+                name: profile_name.to_owned(),
+                reason: format!("concurrency must be in 1..={}", xai_workflow::MAX_PARALLEL),
+            });
+        }
+        if execution_profile.agent_budget == 0
+            || execution_profile.agent_budget > xai_workflow::MAX_AGENT_BUDGET as u32
+        {
+            return Err(ProfileError::InvalidExecutionProfile {
+                name: profile_name.to_owned(),
+                reason: format!(
+                    "agent_budget must be in 1..={}",
+                    xai_workflow::MAX_AGENT_BUDGET
+                ),
+            });
         }
         let primary_assignment = overrides
             .model
@@ -757,6 +778,43 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn execution_profile_enforces_hard_limits() {
+        for profile in [
+            ExecutionProfile {
+                concurrency: Some(0),
+                ..Default::default()
+            },
+            ExecutionProfile {
+                concurrency: Some(xai_workflow::MAX_PARALLEL + 1),
+                ..Default::default()
+            },
+            ExecutionProfile {
+                agent_budget: Some(0),
+                ..Default::default()
+            },
+            ExecutionProfile {
+                agent_budget: Some(xai_workflow::MAX_AGENT_BUDGET as u32 + 1),
+                ..Default::default()
+            },
+        ] {
+            let error = ResolvedProfile::resolve(
+                &RolesConfig::default(),
+                &IndexMap::new(),
+                &IndexMap::from([("invalid".into(), profile)]),
+                &IndexMap::new(),
+                "fallback",
+                "invalid",
+                &ProfileRuntimeOverrides::default(),
+            )
+            .unwrap_err();
+            assert!(matches!(
+                error,
+                ProfileError::InvalidExecutionProfile { .. }
+            ));
+        }
     }
 
     #[test]

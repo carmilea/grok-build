@@ -20,8 +20,6 @@ use super::tracker::{WorkflowRunState, WorkflowRunStatus, WorkflowTracker};
 use crate::agent::remote_config::task_model_policy::LatchedTaskModelSelection;
 
 pub(crate) const WORKFLOW_MAX_ACTIVE_RUNS_PER_SESSION: usize = 4;
-pub(crate) const WORKFLOW_DEFAULT_AGENT_BUDGET: u64 = xai_workflow::DEFAULT_AGENT_BUDGET;
-
 static WORKFLOW_RUNS_ACTIVE: xai_grok_telemetry::activity::ActivityGauge =
     xai_grok_telemetry::activity::ActivityGauge::work(
         xai_grok_telemetry::activity::WORKFLOW_RUNS_ACTIVE_KEY,
@@ -38,6 +36,8 @@ pub(crate) struct LaunchSpec {
     pub args: serde_json::Value,
     pub agent_budget: Option<u64>,
     pub effort: Option<ReasoningEffort>,
+    pub profile: Option<String>,
+    pub concurrency: Option<usize>,
     pub resume_run_id: Option<String>,
 }
 
@@ -96,6 +96,8 @@ pub(crate) struct WorkflowManager {
     max_concurrent_agents: usize,
     /// `agent()` spawns carry the owning session's mode instead of reclassifying.
     task_model_selection: LatchedTaskModelSelection,
+    profile_config: Option<crate::agent::config::Config>,
+    run_profiles: HashMap<String, crate::agent::profile::ResolvedExecutionProfile>,
 }
 
 impl WorkflowManager {
@@ -135,7 +137,13 @@ impl WorkflowManager {
                 max_concurrent_agents,
             ),
             task_model_selection,
+            profile_config: None,
+            run_profiles: HashMap::new(),
         }
+    }
+
+    pub(crate) fn set_execution_profile(&mut self, config: crate::agent::config::Config) {
+        self.profile_config = Some(config);
     }
 
     #[cfg(test)]
@@ -159,6 +167,28 @@ impl WorkflowManager {
             return Err(LaunchError::TooManyActiveRuns);
         }
 
+        let mut execution_profile = match spec
+            .resume_run_id
+            .as_ref()
+            .and_then(|run_id| self.run_profiles.get(run_id))
+        {
+            Some(profile) => profile.clone(),
+            None => self
+                .profile_config
+                .as_ref()
+                .map_or_else(
+                    || Ok(crate::agent::profile::ResolvedExecutionProfile::default()),
+                    |config| {
+                        config
+                            .resolve_profile_for(spec.profile.as_deref())
+                            .map(|resolved| resolved.execution_profile)
+                    },
+                )
+                .map_err(|error| LaunchError::Store(error.to_string()))?,
+        };
+        if let Some(concurrency) = spec.concurrency {
+            execution_profile.concurrency = concurrency.clamp(1, xai_workflow::MAX_PARALLEL);
+        }
         let allow_fork_context = resolved.source == WorkflowSource::Builtin;
         let mut execution_script = resolved.script;
         // The tracker suffixes repeat runs in a session (`learn-traces-2`); telemetry reports the registry name
@@ -239,7 +269,9 @@ impl WorkflowManager {
             }
             None => {
                 let run_id = format!("wf_{}", uuid::Uuid::now_v7().simple());
-                let agent_budget = spec.agent_budget.unwrap_or(WORKFLOW_DEFAULT_AGENT_BUDGET);
+                let agent_budget = spec
+                    .agent_budget
+                    .unwrap_or(u64::from(execution_profile.agent_budget));
                 self.store
                     .register(&run_id, &execution_script, &spec.args, spec.effort)
                     .map_err(|error| LaunchError::Store(error.to_string()))?;
@@ -258,6 +290,8 @@ impl WorkflowManager {
             }
         };
 
+        self.run_profiles
+            .insert(run_id.clone(), execution_profile.clone());
         if let Err(error) = self.store.persist_now(&state) {
             if spec.resume_run_id.is_some() {
                 if let Some(interrupted) = self.tracker.lock().interrupt(
@@ -321,7 +355,10 @@ impl WorkflowManager {
         let (host_service, host_drained) = spawn_workflow_host_service(
             WorkflowHostParams {
                 run_id: run_id.clone(),
-                max_concurrent_agents: self.max_concurrent_agents,
+                max_concurrent_agents: self
+                    .max_concurrent_agents
+                    .min(execution_profile.concurrency),
+                execution_profile: execution_profile.clone(),
                 cwd: self.cwd.clone(),
                 scratch_dir,
                 tracker: self.tracker.clone(),
@@ -1000,6 +1037,8 @@ mod tests {
             args: serde_json::json!({}),
             agent_budget: None,
             effort: None,
+            profile: None,
+            concurrency: None,
             resume_run_id: None,
         }
     }
@@ -1136,6 +1175,8 @@ mod tests {
                 )
                 .unwrap(),
                 LaunchSpec {
+                    profile: None,
+                    concurrency: None,
                     resume_run_id: Some(run_id),
                     ..spec()
                 },
@@ -1178,6 +1219,8 @@ mod tests {
                 resolve_inline(script.into()).unwrap(),
                 LaunchSpec {
                     effort: None,
+                    profile: None,
+                    concurrency: None,
                     resume_run_id: Some(run_id),
                     ..spec()
                 },

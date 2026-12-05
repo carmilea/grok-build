@@ -74,6 +74,7 @@ pub(crate) struct WorkflowHostParams {
     pub run_id: String,
     /// Agents this run keeps live at once; wider fan-outs queue in order.
     pub max_concurrent_agents: usize,
+    pub execution_profile: crate::agent::profile::ResolvedExecutionProfile,
     pub cwd: PathBuf,
     pub scratch_dir: PathBuf,
     pub tracker: Arc<parking_lot::Mutex<WorkflowTracker>>,
@@ -472,6 +473,27 @@ impl HostService {
             );
         }
 
+        if opts.model.is_none() {
+            opts.model = Some(
+                self.params
+                    .execution_profile
+                    .roles
+                    .executor
+                    .as_ref()
+                    .and_then(crate::agent::profile::RoleAssignment::model)
+                    .unwrap_or("")
+                    .to_owned(),
+            )
+            .filter(|model| !model.is_empty());
+        }
+        if !opts.fork_context {
+            opts.fork_context =
+                self.params.execution_profile.context == crate::agent::profile::ContextMode::Fork;
+        }
+        if !opts.isolation_worktree {
+            opts.isolation_worktree = self.params.execution_profile.worktree
+                == crate::agent::profile::WorktreeMode::Isolated;
+        }
         let reasoning_effort = opts
             .effort
             .as_deref()
@@ -1004,6 +1026,7 @@ mod tests {
             WorkflowHostParams {
                 run_id: run_id.to_owned(),
                 max_concurrent_agents,
+                execution_profile: Default::default(),
                 cwd: std::env::temp_dir(),
                 scratch_dir: std::env::temp_dir().join(scratch_suffix),
                 tracker,

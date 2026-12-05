@@ -14842,6 +14842,7 @@ dependencies = [
  "xai-grok-shell-terminal",
  "xai-grok-status-line",
  "xai-grok-subagent-resolution",
+ "xai-grok-swarm",
  "xai-grok-telemetry",
  "xai-grok-test-support",
  "xai-grok-tools",
@@ -14963,6 +14964,22 @@ dependencies = [
  "xai-grok-sampling-types",
  "xai-grok-tools",
  "xai-tool-types",
+]
+
+[[package]]
+name = "xai-grok-swarm"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "uuid",
+ "xai-grokzilla-state",
 ]
 
 [[package]]
@@ -15137,10 +15154,12 @@ dependencies = [
  "xai-grok-otel",
  "xai-grok-permission-rules",
  "xai-grok-sandbox",
+ "xai-grok-swarm",
  "xai-grok-test-support",
  "xai-grok-tools-api",
  "xai-grok-version",
  "xai-grok-workspace-types",
+ "xai-grokzilla-state",
  "xai-interjection-core",
  "xai-message-delivery-core",
  "xai-test-utils",

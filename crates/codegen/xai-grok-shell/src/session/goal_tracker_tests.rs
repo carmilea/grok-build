@@ -1116,6 +1116,17 @@ fn budget_limit_flushes_elapsed_before_clearing_timer() {
 }
 
 #[test]
+fn execution_profile_supplies_only_an_unspecified_goal_token_budget() {
+    let mut tracker = GoalTracker::new(PathBuf::from("/tmp/test"));
+    assert_eq!(tracker.default_token_budget(), None);
+    tracker.set_execution_profile(crate::agent::profile::ResolvedExecutionProfile {
+        token_budget: 4096,
+        ..Default::default()
+    });
+    assert_eq!(tracker.default_token_budget(), Some(4096));
+}
+
+#[test]
 fn clear_removes_orchestration() {
     let mut t = make_tracker();
     activate_tracker(&mut t);

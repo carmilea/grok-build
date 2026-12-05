@@ -3,6 +3,17 @@ use super::profile::ModelRole;
 use xai_grok_sampling_types::ReasoningEffort;
 
 #[test]
+fn orchestration_defaults_to_explicit_and_deserializes_opt_ins() {
+    assert_eq!(
+        Config::default().orchestration,
+        xai_grok_swarm::OrchestrationMode::Explicit
+    );
+    let raw: toml::Value = toml::from_str("orchestration = \"ask\"").unwrap();
+    let config = Config::new_from_toml_cfg(&raw).unwrap();
+    assert_eq!(config.orchestration, xai_grok_swarm::OrchestrationMode::Ask);
+}
+
+#[test]
 fn typed_roles_and_modes_resolve_from_real_config_parser() {
     let raw: toml::Value = toml::from_str(
         r#"

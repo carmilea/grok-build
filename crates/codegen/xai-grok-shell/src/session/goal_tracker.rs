@@ -562,6 +562,7 @@ pub struct GoalTracker {
     session_dir: PathBuf,
     active_since: Option<Instant>,
     planner_run: Option<GoalPlannerRunState>,
+    execution_profile: crate::agent::profile::ResolvedExecutionProfile,
 }
 
 #[derive(Debug)]
@@ -577,6 +578,22 @@ impl GoalTracker {
             session_dir,
             active_since: None,
             planner_run: None,
+            execution_profile: Default::default(),
+        }
+    }
+
+    pub(crate) fn set_execution_profile(
+        &mut self,
+        profile: crate::agent::profile::ResolvedExecutionProfile,
+    ) {
+        self.execution_profile = profile;
+    }
+
+    pub(crate) fn default_token_budget(&self) -> Option<i64> {
+        if self.execution_profile.token_budget == 0 {
+            None
+        } else {
+            i64::try_from(self.execution_profile.token_budget).ok()
         }
     }
 
@@ -640,6 +657,7 @@ impl GoalTracker {
             session_dir,
             active_since,
             planner_run: None,
+            execution_profile: Default::default(),
         }
     }
 

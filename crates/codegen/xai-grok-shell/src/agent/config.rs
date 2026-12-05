@@ -741,6 +741,8 @@ pub struct Config {
     pub default_mode: Option<String>,
     #[serde(default)]
     pub session_tree: super::profile::SessionTreeMode,
+    #[serde(default, skip_serializing)]
+    pub orchestration: xai_grok_swarm::OrchestrationMode,
     /// `[goal]` section: canonical `/goal` configuration. See [`GoalConfig`].
     #[serde(default)]
     pub goal: GoalConfig,
@@ -1166,6 +1168,7 @@ impl Default for Config {
             default_profile: None,
             default_mode: None,
             session_tree: super::profile::SessionTreeMode::default(),
+            orchestration: Default::default(),
             goal: GoalConfig::default(),
             workflows: WorkflowsConfig::default(),
             doom_loop_recovery: crate::util::config::DoomLoopRecoverySettings::default(),
@@ -1407,6 +1410,13 @@ impl Config {
     pub fn resolve_profile(
         &self,
     ) -> Result<super::profile::ResolvedProfile, super::profile::ProfileError> {
+        self.resolve_profile_for(None)
+    }
+
+    pub fn resolve_profile_for(
+        &self,
+        execution_profile: Option<&str>,
+    ) -> Result<super::profile::ResolvedProfile, super::profile::ProfileError> {
         use super::profile::{ProfileRuntimeOverrides, RoleAssignment, RolesConfig};
         #[cfg(feature = "config-aliases-removed")]
         let roles = self.roles.clone();
@@ -1582,7 +1592,7 @@ impl Config {
                 model: self.default_model_override.clone(),
                 effort: self.reasoning_effort_override,
                 mode: Some(self.default_mode.as_deref().unwrap_or("default").to_owned()),
-                execution_profile: None,
+                execution_profile: execution_profile.map(str::to_owned),
                 compaction: None,
             },
         )?;

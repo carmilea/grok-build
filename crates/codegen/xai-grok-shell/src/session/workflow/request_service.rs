@@ -150,6 +150,8 @@ pub(crate) fn spawn_request_service(
                 args,
                 agent_budget: input.agent_budget,
                 effort: None,
+                profile: None,
+                concurrency: None,
                 resume_run_id,
             };
             let launch_outcome = {

@@ -790,6 +790,7 @@ impl SessionActor {
         token_budget: Option<i64>,
     ) -> GoalSetupOutcome {
         let goal_id = uuid::Uuid::new_v4().to_string();
+        let token_budget = token_budget.or_else(|| self.goal_tracker.lock().default_token_budget());
         let created_at = chrono::Utc::now().to_rfc3339();
         let token_baseline = self.chat_state_handle.get_total_tokens().await as i64;
         let baseline_commit =

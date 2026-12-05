@@ -59,6 +59,8 @@ impl SessionActor {
             args: parsed.args,
             agent_budget: parsed.agent_budget,
             effort: parsed.effort,
+            profile: parsed.profile,
+            concurrency: parsed.concurrency,
             resume_run_id: None,
         };
         let launched = self.workflow_manager.lock().await.launch(resolved, spec);
@@ -268,6 +270,8 @@ impl SessionActor {
                     args,
                     agent_budget,
                     effort: None,
+                    profile: None,
+                    concurrency: None,
                     resume_run_id: Some(full_id.clone()),
                 };
                 match self.workflow_manager.lock().await.launch(resolved, spec) {

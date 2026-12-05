@@ -804,6 +804,8 @@ impl SessionActor {
                     args: serde_json::json!({ "query": query }),
                     agent_budget: None,
                     effort: None,
+                    profile: None,
+                    concurrency: None,
                     resume_run_id: None,
                 };
                 let launched = self.workflow_manager.lock().await.launch(resolved, spec);
@@ -842,6 +844,12 @@ impl SessionActor {
                         .await;
                     }
                 }
+                ok_end_turn(0, None)
+            }
+            BuiltinAction::Swarm { input } => {
+                let msg =
+                    crate::session::swarm::execute(self.session_info.id.0.as_ref(), &input).await;
+                self.send_host_turn_slash_command_output(&msg).await;
                 ok_end_turn(0, None)
             }
             BuiltinAction::WorkflowManage { run_id, op } => {

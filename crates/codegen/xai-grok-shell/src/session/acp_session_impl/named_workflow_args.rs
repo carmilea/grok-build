@@ -5,6 +5,8 @@ pub(crate) struct NamedWorkflowArgs {
     pub objective: String,
     pub agent_budget: Option<u64>,
     pub effort: Option<ReasoningEffort>,
+    pub profile: Option<String>,
+    pub concurrency: Option<usize>,
 }
 
 #[derive(serde::Deserialize)]
@@ -17,6 +19,10 @@ struct KnownLaunchArgs {
     agent_budget: Option<AgentBudget>,
     #[serde(default)]
     effort: Option<serde_json::Value>,
+    #[serde(default)]
+    profile: Option<String>,
+    #[serde(default)]
+    concurrency: Option<usize>,
 }
 
 #[derive(Default, serde::Deserialize)]
@@ -109,13 +115,16 @@ pub(crate) fn parse_named_workflow_args(
     effort_options: &[ReasoningEffortOption],
 ) -> Result<NamedWorkflowArgs, String> {
     let input = input.trim();
-    let (flag_budget, flag_effort, input) = parse_named_workflow_flags(input, effort_options)?;
+    let (flag_budget, flag_effort, flag_profile, flag_concurrency, input) =
+        parse_named_workflow_flags(input, effort_options)?;
     if input.is_empty() {
         return Ok(NamedWorkflowArgs {
             args: serde_json::Value::Null,
             objective: description.to_string(),
             agent_budget: flag_budget,
             effort: flag_effort,
+            profile: flag_profile,
+            concurrency: flag_concurrency,
         });
     }
     if let Ok(args @ serde_json::Value::Object(_)) =
@@ -148,6 +157,8 @@ pub(crate) fn parse_named_workflow_args(
             objective,
             agent_budget: flag_budget.or(json_budget),
             effort: flag_effort.or(json_effort),
+            profile: flag_profile.or(known.profile),
+            concurrency: flag_concurrency.or(known.concurrency),
         });
     }
     Ok(NamedWorkflowArgs {
@@ -155,15 +166,28 @@ pub(crate) fn parse_named_workflow_args(
         objective: input.to_string(),
         agent_budget: flag_budget,
         effort: flag_effort,
+        profile: flag_profile,
+        concurrency: flag_concurrency,
     })
 }
 
 fn parse_named_workflow_flags<'a>(
     mut input: &'a str,
     effort_options: &[ReasoningEffortOption],
-) -> Result<(Option<u64>, Option<ReasoningEffort>, &'a str), String> {
+) -> Result<
+    (
+        Option<u64>,
+        Option<ReasoningEffort>,
+        Option<String>,
+        Option<usize>,
+        &'a str,
+    ),
+    String,
+> {
     let mut agent_budget = None;
     let mut effort = None;
+    let mut profile = None;
+    let mut concurrency = None;
     loop {
         if let Some((value, remaining)) = parse_leading_arg(input, "agent-budget")? {
             if agent_budget.is_some() {
@@ -180,8 +204,25 @@ fn parse_named_workflow_flags<'a>(
             }
             effort = Some(WorkflowEffort::try_new(value, effort_options)?.into_inner());
             input = remaining;
+        } else if let Some((value, remaining)) = parse_leading_arg(input, "profile")? {
+            if profile.replace(value.to_owned()).is_some() {
+                return Err("set `--profile` once".to_string());
+            }
+            input = remaining;
+        } else if let Some((value, remaining)) = parse_leading_arg(input, "concurrency")? {
+            let parsed = value
+                .parse::<usize>()
+                .map_err(|_| "`--concurrency` must be a positive integer".to_string())?;
+            if parsed == 0 || parsed > xai_workflow::MAX_PARALLEL {
+                return Err(format!(
+                    "`--concurrency` must be in 1..={}",
+                    xai_workflow::MAX_PARALLEL
+                ));
+            }
+            concurrency = Some(parsed);
+            input = remaining;
         } else {
-            return Ok((agent_budget, effort, input));
+            return Ok((agent_budget, effort, profile, concurrency, input));
         }
     }
 }
@@ -364,6 +405,31 @@ mod named_workflow_args_tests {
                 .unwrap_or_else(|| panic!("input={input:?} should fail"));
             assert!(error.contains("invalid workflow `effort`"), "{error}");
         }
+    }
+
+    #[test]
+    fn execution_profile_flags_override_launch_defaults() {
+        let parsed = parse_named_workflow_args(
+            "--profile focused --concurrency=3 --agent-budget 12 audit",
+            "fallback",
+        )
+        .expect("valid profile flags");
+        assert_eq!(parsed.profile.as_deref(), Some("focused"));
+        assert_eq!(parsed.concurrency, Some(3));
+        assert_eq!(parsed.agent_budget, Some(12));
+        assert_eq!(parsed.objective, "audit");
+        assert_eq!(
+            parsed.args,
+            serde_json::json!({"query": "audit", "objective": "audit"})
+        );
+
+        let json = parse_named_workflow_args(
+            r#"{"objective":"audit","profile":"focused","concurrency":2}"#,
+            "fallback",
+        )
+        .expect("valid JSON profile");
+        assert_eq!(json.profile.as_deref(), Some("focused"));
+        assert_eq!(json.concurrency, Some(2));
     }
 
     #[test]
