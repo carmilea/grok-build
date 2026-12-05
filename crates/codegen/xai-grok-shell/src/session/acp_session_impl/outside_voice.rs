@@ -175,6 +175,57 @@ impl SessionActor {
         }
     }
 
+    pub(super) async fn review_execution_verification(
+        &self,
+        request: ReviewRequest,
+        verification: crate::agent::profile::VerificationMode,
+        swarm: bool,
+    ) -> Option<String> {
+        let resolution =
+            crate::outside_voice::load_mode(Some(std::path::Path::new(&self.session_info.cwd)));
+        let project_notice = self.outside_voice_project_notice(resolution.project_value_ignored);
+        let (model, effort) = self.outside_voice_model();
+        let disclosure = self.outside_voice_disclosure(&model);
+        let provider = SubagentOutsideVoiceProvider {
+            event_tx: self.tool_context.subagent_event_tx.clone(),
+            parent_session_id: self.session_id_string(),
+            cwd: self.session_info.cwd.clone(),
+            model,
+            effort,
+        };
+        let outcome = if swarm {
+            crate::outside_voice::review_swarm_verification(
+                resolution.mode,
+                verification,
+                &provider,
+                disclosure,
+                request,
+            )
+            .await
+        } else {
+            crate::outside_voice::review_workflow_verification(
+                resolution.mode,
+                verification,
+                &provider,
+                disclosure,
+                request,
+            )
+            .await
+        };
+        let body = match outcome {
+            ReviewOutcome::SkippedDisabled
+            | ReviewOutcome::SkippedGate
+            | ReviewOutcome::SkippedVerificationSelection => None,
+            ReviewOutcome::Completed(opinion) => Some(opinion.labeled()),
+            ReviewOutcome::Failed(error) => Some(error),
+        };
+        match (project_notice, body) {
+            (Some(notice), Some(body)) => Some(format!("{notice}\n\n{body}")),
+            (Some(notice), None) => Some(notice),
+            (None, body) => body,
+        }
+    }
+
     pub(super) async fn outside_voice_task_statement(&self) -> String {
         self.chat_state_handle
             .get_conversation()

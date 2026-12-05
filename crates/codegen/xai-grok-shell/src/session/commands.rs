@@ -816,6 +816,24 @@ pub enum SessionCommand {
         title: Option<String>,
         level: Option<String>,
     },
+    DispatchSessionBranchHook {
+        branch_id: String,
+        label: Option<String>,
+        parent_branch_id: Option<String>,
+        source: String,
+    },
+    DispatchRewindHook {
+        target_prompt_index: usize,
+        mode: String,
+    },
+    DispatchSwarmBoardPostHook {
+        post: xai_grokzilla_state::BoardPost,
+    },
+    ReviewSwarmVerification {
+        request: crate::outside_voice::ReviewRequest,
+        verification: crate::agent::profile::VerificationMode,
+        respond_to: oneshot::Sender<Option<String>>,
+    },
     /// Record background-task ids reparented from a harness-internal verifier/planner subagent's surviving dev server on subagent exit.
     /// The handler inserts them into `goal_turn_task_ids` whenever the goal harness is enabled (not gated on the racy `Active` status).
     /// Their late auto-wake completions are then suppressed by `maybe_drain_notifications`.

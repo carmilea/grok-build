@@ -50,6 +50,8 @@ pub enum CacheScope {
 pub enum Verification {
     None,
     Verifier,
+    OutsideVoice,
+    Both,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,6 +171,7 @@ pub struct AgentRequest {
     pub cache_key: String,
     pub model: Option<String>,
     pub effort: Option<String>,
+    pub verification: Verification,
     pub cancel: CancellationToken,
 }
 
@@ -211,6 +214,8 @@ pub trait SwarmRuntime: Send + Sync + 'static {
     async fn send_message(&self, _agent_id: &str, _text: String) -> Result<(), String> {
         Ok(())
     }
+
+    async fn board_posted(&self, _post: &xai_grokzilla_state::BoardPost) {}
 }
 
 #[derive(Debug, Clone)]
@@ -551,7 +556,7 @@ async fn drive(
                 }
             }
         }
-        if profile.verification == Verification::Verifier
+        if profile.verification != Verification::None
             && let Ok(tasks) = reader.tasks_for_run(run.run_id.clone()).await
         {
             verification_queue.extend(
@@ -619,7 +624,7 @@ async fn drive(
                 && (verification_queue.len() >= 4
                     || (!tasks.iter().any(|task| task.status == TaskStatus::Pending)
                         && jobs.is_empty()));
-            if profile.verification == Verification::Verifier && should_verify {
+            if profile.verification != Verification::None && should_verify {
                 let task_ids = verification_queue
                     .drain(..verification_queue.len().min(4))
                     .collect::<Vec<_>>();
@@ -699,8 +704,7 @@ async fn drive(
                             .await
                             .unwrap_or_else(|_| run.clone());
                     }
-                    if !verification_queue.is_empty()
-                        && profile.verification == Verification::Verifier
+                    if !verification_queue.is_empty() && profile.verification != Verification::None
                     {
                         continue;
                     }
@@ -783,6 +787,7 @@ async fn drive(
                 match event {
                     Ok(post) => {
                         board_cursor = board_cursor.max(post.sequence);
+                        runtime.board_posted(&post).await;
                         if let Some(addressee) = post.addressee_agent_id {
                             let _ = runtime.send_message(&addressee, post.body).await;
                         }
@@ -791,6 +796,7 @@ async fn drive(
                         if let Ok(posts) = reader.board_since(run.run_id.clone(), board_cursor, 256).await {
                             for post in posts {
                                 board_cursor = board_cursor.max(post.sequence);
+                                runtime.board_posted(&post).await;
                                 if let Some(addressee) = post.addressee_agent_id {
                                     let _ = runtime.send_message(&addressee, post.body).await;
                                 }
@@ -909,6 +915,7 @@ async fn spawn_agent(
         cache_key,
         model,
         effort: profile.effort.clone(),
+        verification: profile.verification,
         cancel: run_cancel.child_token(),
     };
     let runtime = runtime.clone();

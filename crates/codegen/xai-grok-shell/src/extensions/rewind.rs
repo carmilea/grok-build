@@ -65,7 +65,6 @@ async fn handle_execute(agent: &MvpAgent, args: &acp::ExtRequest) -> ExtResult {
     let request: RewindSessionRequest = parse_params(args)?;
     let target_prompt_index = request.prompt_index_for_local()?;
     let handle = lookup_session(agent, request.session_id.clone())?;
-    drop(handle);
     let cwd = crate::session::resolve_local_session_any_cwd(&request.session_id)
         .ok_or_else(|| acp::Error::resource_not_found(Some("local session not found".into())))?;
     let response = crate::session::fork_session(
@@ -83,6 +82,20 @@ async fn handle_execute(agent: &MvpAgent, args: &acp::ExtRequest) -> ExtResult {
     )
     .await
     .map_err(|e| acp::Error::internal_error().data(format!("Rewind failed: {e}")))?;
+    let _ = handle
+        .cmd_tx
+        .send(crate::session::SessionCommand::DispatchSessionBranchHook {
+            branch_id: response.new_session_id.clone(),
+            label: Some(format!("rewind to {target_prompt_index}")),
+            parent_branch_id: Some(response.parent_session_id.clone()),
+            source: "rewind".to_owned(),
+        });
+    let _ = handle
+        .cmd_tx
+        .send(crate::session::SessionCommand::DispatchRewindHook {
+            target_prompt_index,
+            mode: format!("{:?}", request.mode.unwrap_or(RewindMode::All)),
+        });
     to_raw_response(&response)
 }
 async fn handle_points(agent: &MvpAgent, args: &acp::ExtRequest) -> ExtResult {

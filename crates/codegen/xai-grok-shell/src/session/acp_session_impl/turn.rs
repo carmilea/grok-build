@@ -1345,6 +1345,7 @@ impl SessionActor {
             let mut round_trace = trace_gcs_config;
             let mut round_artifact = artifact_tracker;
             let mut stop_continuations_this_turn: u32 = 0;
+            let mut ticket_rounds_this_turn: u64 = 1;
             let mut salvage =
                 super::length_salvage::LengthSalvage::new(self.length_salvage_budget());
             loop {
@@ -1417,6 +1418,14 @@ impl SessionActor {
                              resumes the goal"
                         );
                     }
+                }
+                if let Some(directive) =
+                    self.next_ticket_continuation(ticket_rounds_this_turn).await
+                {
+                    ticket_rounds_this_turn = ticket_rounds_this_turn.saturating_add(1);
+                    salvage.round_boundary();
+                    self.push_system_reminder(&directive);
+                    continue;
                 }
                 match self
                     .run_stop_gate(prompt_id, stop_continuations_this_turn)

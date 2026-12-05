@@ -894,11 +894,23 @@ async fn handle_session_fork(agent: &MvpAgent, args: &acp::ExtRequest) -> ExtRes
 
     let request: ForkSessionRequest = parse_params(args)?;
 
+    let source_session_id = request.source_session_id.clone();
+    let branch_label = request.branch_label.clone();
     let agent_id = agent_id();
     let response = fork_session(request, &agent_id, Some(agent.auth_manager.clone()))
         .await
         .map_err(|e| acp::Error::internal_error().data(e.to_string()))?;
 
+    if let Some(handle) = agent.resident_handle(&acp::SessionId::new(source_session_id)) {
+        let _ = handle
+            .cmd_tx
+            .send(crate::session::SessionCommand::DispatchSessionBranchHook {
+                branch_id: response.new_session_id.clone(),
+                label: branch_label,
+                parent_branch_id: Some(response.parent_session_id.clone()),
+                source: "fork".to_owned(),
+            });
+    }
     to_raw_response(&response)
 }
 

@@ -33,67 +33,136 @@ struct TaskRuntime {
     executor_model: Option<String>,
     verifier_model: Option<String>,
     effort: Option<String>,
+    session_cmd_tx: tokio::sync::mpsc::UnboundedSender<crate::session::SessionCommand>,
 }
 
 #[async_trait]
 impl SwarmRuntime for TaskRuntime {
     async fn run(&self, request: AgentRequest) -> Result<AgentOutput, String> {
-        register_swarm_board(
-            request.agent_id.clone(),
-            xai_grok_swarm::Board::new(
-                self.state.clone(),
-                request.run_id.clone(),
+        let outside_only = request.role == AgentRole::Verifier
+            && request.verification == Verification::OutsideVoice;
+        let verification = request.verification;
+        let task_statement = request.prompt.clone();
+        let run_id = request.run_id.clone();
+        let agent_id = request.agent_id.clone();
+        let mut output = if outside_only {
+            AgentOutput {
+                success: true,
+                ..AgentOutput::default()
+            }
+        } else {
+            register_swarm_board(
                 request.agent_id.clone(),
-            ),
-        );
-        let result = self
-            .backend
-            .spawn(
-                SubagentRequest {
-                    id: request.agent_id.clone(),
-                    prompt: request.prompt,
-                    description: format!("swarm {:?}", request.role),
-                    subagent_type: "general-purpose".into(),
-                    parent_session_id: self.parent_session_id.clone(),
-                    parent_prompt_id: None,
-                    resume_from: request.resume_from,
-                    cwd: None,
-                    runtime_overrides: SubagentRuntimeOverrides {
-                        model: request.model.or_else(|| match request.role {
-                            AgentRole::Worker => self.executor_model.clone(),
-                            AgentRole::Verifier => self.verifier_model.clone(),
-                        }),
-                        model_override_provenance: ModelOverrideProvenance::Harness,
-                        reasoning_effort: request.effort.or_else(|| self.effort.clone()),
-                        isolation: request
-                            .isolated_worktree
-                            .then_some(xai_tool_types::SubagentIsolationMode::Worktree),
-                        spawn_depth: Some(xai_grok_swarm::MAX_SUBAGENT_DEPTH),
-                        ..Default::default()
+                xai_grok_swarm::Board::new(
+                    self.state.clone(),
+                    request.run_id.clone(),
+                    request.agent_id.clone(),
+                ),
+            );
+            let result = self
+                .backend
+                .spawn(
+                    SubagentRequest {
+                        id: request.agent_id.clone(),
+                        prompt: request.prompt,
+                        description: format!("swarm {:?}", request.role),
+                        subagent_type: "general-purpose".into(),
+                        parent_session_id: self.parent_session_id.clone(),
+                        parent_prompt_id: None,
+                        resume_from: request.resume_from,
+                        cwd: None,
+                        runtime_overrides: SubagentRuntimeOverrides {
+                            model: request.model.or_else(|| match request.role {
+                                AgentRole::Worker => self.executor_model.clone(),
+                                AgentRole::Verifier => self.verifier_model.clone(),
+                            }),
+                            model_override_provenance: ModelOverrideProvenance::Harness,
+                            reasoning_effort: request.effort.or_else(|| self.effort.clone()),
+                            isolation: request
+                                .isolated_worktree
+                                .then_some(xai_tool_types::SubagentIsolationMode::Worktree),
+                            spawn_depth: Some(xai_grok_swarm::MAX_SUBAGENT_DEPTH),
+                            ..Default::default()
+                        },
+                        run_in_background: false,
+                        surface_completion: false,
+                        await_to_completion: true,
+                        fork_context: request.fork_context,
+                        owner: SubagentOwner::workflow(request.run_id),
+                        cancel_token: request.cancel,
+                        spawn_root: Default::default(),
+                        tool_call_id: None,
                     },
-                    run_in_background: false,
-                    surface_completion: false,
-                    await_to_completion: true,
-                    fork_context: request.fork_context,
-                    owner: SubagentOwner::workflow(request.run_id),
-                    cancel_token: request.cancel,
-                    spawn_root: Default::default(),
-                    tool_call_id: None,
-                },
-                None,
+                    None,
+                )
+                .await;
+            unregister_swarm_board(&request.agent_id);
+            let result = result.map_err(|error| error.to_string())?;
+            AgentOutput {
+                success: result.success,
+                output: result.error.unwrap_or_else(|| result.output.to_string()),
+                input_tokens: result
+                    .total_tokens_used
+                    .saturating_sub(result.output_tokens_used),
+                output_tokens: result.output_tokens_used,
+                ..AgentOutput::default()
+            }
+        };
+        if request.role == AgentRole::Verifier
+            && matches!(
+                verification,
+                Verification::OutsideVoice | Verification::Both
             )
-            .await;
-        unregister_swarm_board(&request.agent_id);
-        let result = result.map_err(|error| error.to_string())?;
-        Ok(AgentOutput {
-            success: result.success,
-            output: result.error.unwrap_or_else(|| result.output.to_string()),
-            input_tokens: result
-                .total_tokens_used
-                .saturating_sub(result.output_tokens_used),
-            output_tokens: result.output_tokens_used,
-            ..AgentOutput::default()
-        })
+        {
+            let artifact = if output.output.is_empty() {
+                "Inspect the current workspace and swarm board for the listed task artifacts."
+                    .to_owned()
+            } else {
+                output.output.clone()
+            };
+            let review = crate::outside_voice::ReviewRequest::new(
+                crate::outside_voice::ReviewGate::SwarmVerification,
+                task_statement,
+                artifact,
+            );
+            let verification = match verification {
+                Verification::OutsideVoice => crate::agent::profile::VerificationMode::OutsideVoice,
+                _ => crate::agent::profile::VerificationMode::Both,
+            };
+            let (respond_to, response) = tokio::sync::oneshot::channel();
+            self.session_cmd_tx
+                .send(crate::session::SessionCommand::ReviewSwarmVerification {
+                    request: review,
+                    verification,
+                    respond_to,
+                })
+                .map_err(|_| "swarm verification session is unavailable".to_owned())?;
+            if let Ok(Some(report)) = response.await {
+                if !output.output.is_empty() {
+                    output.output.push_str("\n\n");
+                }
+                output.output.push_str(&report);
+                let _ = self
+                    .state
+                    .post_board(xai_grokzilla_state::NewBoardPost {
+                        run_id,
+                        author_agent_id: agent_id,
+                        addressee_agent_id: None,
+                        body: report,
+                        created_at_ms: chrono::Utc::now().timestamp_millis(),
+                    })
+                    .await;
+            }
+        }
+        Ok(output)
+    }
+
+    async fn board_posted(&self, post: &xai_grokzilla_state::BoardPost) {
+        let _ =
+            self.session_cmd_tx
+                .send(crate::session::SessionCommand::DispatchSwarmBoardPostHook {
+                    post: post.clone(),
+                });
     }
 
     async fn send_message(&self, agent_id: &str, text: String) -> Result<(), String> {
@@ -115,6 +184,7 @@ pub(crate) async fn register_session(
     session_id: String,
     config: crate::agent::config::Config,
     subagent_tx: tokio::sync::mpsc::UnboundedSender<SubagentEvent>,
+    session_cmd_tx: tokio::sync::mpsc::UnboundedSender<crate::session::SessionCommand>,
     subagent_limit: usize,
 ) {
     let state = {
@@ -157,6 +227,7 @@ pub(crate) async fn register_session(
             .role(crate::agent::profile::ModelRole::Executor)
             .effort
             .map(|effort| effort.to_string()),
+        session_cmd_tx,
     });
     let manager = Arc::new(Mutex::new(SwarmManager::new(state, runtime)));
     SESSIONS.lock().await.insert(
@@ -251,7 +322,9 @@ pub(crate) async fn execute(session_id: &str, input: &str) -> String {
         retry_limit: source.retry_limit,
         verification: match source.verification {
             crate::agent::profile::VerificationMode::None => Verification::None,
-            _ => Verification::Verifier,
+            crate::agent::profile::VerificationMode::Verifier => Verification::Verifier,
+            crate::agent::profile::VerificationMode::OutsideVoice => Verification::OutsideVoice,
+            crate::agent::profile::VerificationMode::Both => Verification::Both,
         },
         cache_scope: match source.cache_scope {
             crate::agent::profile::CacheScope::PerAgent => CacheScope::PerAgent,

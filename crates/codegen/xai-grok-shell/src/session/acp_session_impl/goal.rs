@@ -612,6 +612,21 @@ impl SessionActor {
         };
 
         let result = run_verification_stage(spawner, inputs, &|e| self.events.emit(e)).await;
+        let verification = self.goal_tracker.lock().verification_mode();
+        if let Some(report) = self
+            .review_execution_verification(
+                crate::outside_voice::ReviewRequest::new(
+                    crate::outside_voice::ReviewGate::WorkflowVerification,
+                    objective.clone(),
+                    format!("Candidate response:\n{final_response}"),
+                ),
+                verification,
+                false,
+            )
+            .await
+        {
+            self.send_host_turn_slash_command_output(&report).await;
+        }
         self.chat_state_handle.flush_harness_trace_turn();
         if result.panel_ran
             && let Some(o) = self.goal_tracker.lock().snapshot_mut()

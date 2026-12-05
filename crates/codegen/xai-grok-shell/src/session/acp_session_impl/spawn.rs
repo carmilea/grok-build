@@ -1808,6 +1808,7 @@ pub(crate) async fn spawn_session_actor(
             .subagent_event_tx
             .clone()
             .unwrap_or_else(|| tokio::sync::mpsc::unbounded_channel().0),
+        cmd_tx.clone(),
         workflow_max_concurrent_agents,
     )
     .await;

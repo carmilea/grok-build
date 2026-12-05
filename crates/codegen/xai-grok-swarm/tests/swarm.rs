@@ -21,6 +21,7 @@ struct TestRuntime {
     delay: Duration,
     fail_workers: AtomicUsize,
     messages: Mutex<HashMap<String, Vec<String>>>,
+    board_posts: Mutex<Vec<u64>>,
 }
 
 impl TestRuntime {
@@ -74,6 +75,10 @@ impl SwarmRuntime for TestRuntime {
             .or_default()
             .push(text);
         Ok(())
+    }
+
+    async fn board_posted(&self, post: &xai_grokzilla_state::BoardPost) {
+        self.board_posts.lock().await.push(post.sequence);
     }
 }
 
@@ -154,6 +159,7 @@ async fn lifecycle_honors_dependencies_verifies_and_folds_usage() {
         1
     );
     assert_eq!(runtime.calls.lock().await.len(), 3);
+    assert!(!runtime.board_posts.lock().await.is_empty());
 }
 
 #[tokio::test]

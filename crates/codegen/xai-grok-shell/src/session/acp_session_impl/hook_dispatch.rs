@@ -440,7 +440,6 @@ impl SessionActor {
     }
 
     /// Generic producer entry point for the modes layer.
-    #[allow(dead_code)]
     pub(crate) async fn dispatch_mode_switch(&self, previous_mode: Option<String>, mode: String) {
         self.dispatch_hook(
             xai_grok_hooks::event::HookEventName::ModeSwitch,
@@ -454,7 +453,6 @@ impl SessionActor {
     }
 
     /// Generic producer entry point for the session-tree layer.
-    #[allow(dead_code)]
     pub(crate) async fn dispatch_session_branch(
         &self,
         branch_id: String,
@@ -476,7 +474,6 @@ impl SessionActor {
     }
 
     /// Generic producer entry point for the swarm layer's accepted board event.
-    #[allow(dead_code)]
     pub(crate) async fn dispatch_swarm_board_post(
         &self,
         run_id: String,

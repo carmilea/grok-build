@@ -991,6 +991,53 @@ pub(super) async fn run_session(
                                 )
                                 .await;
                         }
+                        SessionCommand::DispatchSessionBranchHook {
+                            branch_id,
+                            label,
+                            parent_branch_id,
+                            source,
+                        } => {
+                            session
+                                .dispatch_session_branch(branch_id, label, parent_branch_id, source)
+                                .await;
+                        }
+                        SessionCommand::DispatchRewindHook {
+                            target_prompt_index,
+                            mode,
+                        } => {
+                            session
+                                .dispatch_hook(
+                                    xai_grok_hooks::event::HookEventName::Rewind,
+                                    xai_grok_hooks::event::HookPayload::Rewind {
+                                        target_prompt_index: target_prompt_index as u64,
+                                        mode,
+                                    },
+                                    None,
+                                )
+                                .await;
+                        }
+                        SessionCommand::DispatchSwarmBoardPostHook { post } => {
+                            session
+                                .dispatch_swarm_board_post(
+                                    post.run_id,
+                                    post.sequence,
+                                    post.author_agent_id,
+                                    post.addressee_agent_id,
+                                    post.body,
+                                    post.created_at_ms,
+                                )
+                                .await;
+                        }
+                        SessionCommand::ReviewSwarmVerification {
+                            request,
+                            verification,
+                            respond_to,
+                        } => {
+                            let report = session
+                                .review_execution_verification(request, verification, true)
+                                .await;
+                            let _ = respond_to.send(report);
+                        }
                         SessionCommand::DropMonitorNotifications { task_id } => {
                             // Discard this task's pending and mid-turn-buffered monitor events
                             // A TaskCompleted auto-wake is then the sole signal the model sees for a natural exit

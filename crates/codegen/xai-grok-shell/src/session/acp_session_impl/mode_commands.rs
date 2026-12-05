@@ -52,6 +52,8 @@ impl SessionActor {
         }
         self.apply_mode_memory(&profile).await;
         if let Some(transition) = transition {
+            self.dispatch_mode_switch(Some(transition.from.clone()), transition.to.clone())
+                .await;
             self.send_host_turn_slash_command_output(&format!(
                 "Mode '{}' is active for this turn. {}",
                 transition.to, transition.cache_notice
@@ -363,6 +365,44 @@ impl SessionActor {
         ok_end_turn(0, None)
     }
 
+    pub(super) async fn next_ticket_continuation(&self, completed_rounds: u64) -> Option<String> {
+        let profile = self.agent_mode.lock().active().clone();
+        let current_tokens = self.chat_state_handle.get_total_tokens().await;
+        if profile.mode != crate::agent::mode::TICKETS_MODE {
+            return None;
+        }
+        let service = match crate::session::tickets::TicketService::open(
+            self.tool_context.cwd.as_path(),
+            crate::util::grok_home::grok_home().as_path(),
+        )
+        .await
+        {
+            Ok(service) => service,
+            Err(error) => {
+                self.send_host_turn_slash_command_output(&format!(
+                    "Ticket continuation stopped: {error}"
+                ))
+                .await;
+                return None;
+            }
+        };
+        match service.next().await {
+            Ok(ticket) => ticket_continuation_directive(
+                &profile,
+                ticket.as_ref(),
+                current_tokens,
+                completed_rounds,
+            ),
+            Err(error) => {
+                self.send_host_turn_slash_command_output(&format!(
+                    "Ticket continuation stopped: {error}"
+                ))
+                .await;
+                None
+            }
+        }
+    }
+
     pub(super) fn effective_max_turns(&self) -> Option<usize> {
         let mode_limit = self
             .agent_mode
@@ -378,6 +418,36 @@ impl SessionActor {
             (base, None) => base,
         }
     }
+}
+
+fn ticket_continuation_directive(
+    profile: &crate::agent::profile::ResolvedProfile,
+    ticket: Option<&crate::session::tickets::Ticket>,
+    current_tokens: u64,
+    completed_rounds: u64,
+) -> Option<String> {
+    let turn_limit = [
+        profile.limits.max_turns,
+        Some(profile.execution_profile.max_turns),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|limit| *limit > 0)
+    .min();
+    if profile.mode != crate::agent::mode::TICKETS_MODE
+        || profile
+            .limits
+            .token_budget
+            .is_some_and(|budget| current_tokens >= budget)
+        || turn_limit.is_some_and(|limit| completed_rounds >= limit)
+    {
+        return None;
+    }
+    let ticket = ticket?;
+    Some(format!(
+        "Continue ticket mode autonomously. The next ready leaf is {} {} {}. Start it, complete only that leaf, close it, and continue to the next ready leaf. Do not stop while ready leaves remain.",
+        ticket.id, ticket.position, ticket.title
+    ))
 }
 
 fn parse_ticket_add(input: &str) -> (&str, Option<&str>) {
@@ -405,6 +475,55 @@ mod tests {
             parse_ticket_add("use --under in title"),
             ("use --under in title", None)
         );
+    }
+
+    fn resolved_mode(mode: &str) -> crate::agent::profile::ResolvedProfile {
+        crate::agent::profile::ResolvedProfile {
+            mode: mode.to_owned(),
+            execution_profile_name: "default".to_owned(),
+            execution_profile: Default::default(),
+            roles: Default::default(),
+            assignments: Default::default(),
+            behavior: None,
+            behavior_override: None,
+            tools: Default::default(),
+            permission_mode: None,
+            mid_turn_input: None,
+            compaction: None,
+            memory: true,
+            memory_override: None,
+            outside_voice: None,
+            limits: Default::default(),
+            session_tree: Default::default(),
+            credential_fallback: None,
+        }
+    }
+
+    #[test]
+    fn ticket_continuations_cover_ready_leaves_exhaustion_budgets_and_default_off() {
+        let profile = resolved_mode(crate::agent::mode::TICKETS_MODE);
+        let ticket = crate::session::tickets::Ticket {
+            id: "ready-leaf".into(),
+            title: "ready leaf".into(),
+            position: "0".into(),
+            status: "pending".into(),
+        };
+
+        let directive = ticket_continuation_directive(&profile, Some(&ticket), 0, 1).unwrap();
+        assert!(directive.contains("ready-leaf"));
+        assert!(directive.contains("next ready leaf"));
+        assert!(ticket_continuation_directive(&profile, None, 0, 1).is_none());
+
+        let mut limited = profile.clone();
+        limited.limits.token_budget = Some(100);
+        assert!(ticket_continuation_directive(&limited, Some(&ticket), 99, 1).is_some());
+        assert!(ticket_continuation_directive(&limited, Some(&ticket), 100, 1).is_none());
+        limited.limits.token_budget = None;
+        limited.limits.max_turns = Some(2);
+        assert!(ticket_continuation_directive(&limited, Some(&ticket), 0, 1).is_some());
+        assert!(ticket_continuation_directive(&limited, Some(&ticket), 0, 2).is_none());
+        let default = resolved_mode(crate::agent::mode::DEFAULT_MODE);
+        assert!(ticket_continuation_directive(&default, Some(&ticket), 0, 1).is_none());
     }
 
     #[tokio::test(flavor = "current_thread")]

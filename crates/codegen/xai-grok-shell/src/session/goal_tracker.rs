@@ -589,6 +589,10 @@ impl GoalTracker {
         self.execution_profile = profile;
     }
 
+    pub(crate) fn verification_mode(&self) -> crate::agent::profile::VerificationMode {
+        self.execution_profile.verification
+    }
+
     pub(crate) fn default_token_budget(&self) -> Option<i64> {
         if self.execution_profile.token_budget == 0 {
             None
