@@ -45,9 +45,7 @@ pub fn direct_kimi_policy(base_url: &str, model: &str) -> Option<DirectKimiPolic
         return None;
     }
     let model = model.to_ascii_lowercase();
-    let Some(suffix) = model.strip_prefix("kimi-k3") else {
-        return None;
-    };
+    let suffix = model.strip_prefix("kimi-k3")?;
     if !suffix.is_empty() && !suffix.starts_with('.') && !suffix.starts_with('-') {
         return None;
     }
