@@ -1,0 +1,25 @@
+[package]
+name = "xai-grokzilla-state"
+version = "0.1.0"
+edition.workspace = true
+license = "Apache-2.0"
+description = "Single-writer SQLite operational state for Grokzilla runs, sessions, usage, and swarm boards"
+
+[dependencies]
+chrono = { workspace = true }
+# rusqlite 0.37 + bundled = self-contained SQLite (>= 3.50.2).
+# Keep in step with xai-sqlite-journal (CVE-2025-29087/-3277/-6965 floor).
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+xai-sqlite-journal = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

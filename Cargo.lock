@@ -15380,6 +15380,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "xai-grokzilla-state"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "pretty_assertions",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "xai-sqlite-journal",
+]
+
+[[package]]
 name = "xai-hooks-plugins-types"
 version = "0.1.0"
 dependencies = [
