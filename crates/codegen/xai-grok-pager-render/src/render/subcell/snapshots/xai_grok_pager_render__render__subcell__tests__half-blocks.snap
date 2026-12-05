@@ -1,0 +1,28 @@
+---
+source: crates/codegen/xai-grok-pager-render/src/render/subcell/tests.rs
+expression: snapshot_fixture(glyphs)
+---
+half-blocks / truecolor
+▄▀
+ ▄▄
+styles (fg/bg):
+Rgb(240, 64, 72)/Rgb(64, 220, 144) | Rgb(240, 64, 72)/Rgb(64, 220, 144) | Rgb(8, 12, 20)/Rgb(8, 12, 20)
+Rgb(240, 64, 72)/Rgb(240, 64, 72) | Rgb(240, 64, 72)/Rgb(64, 220, 144) | Rgb(80, 144, 255)/Rgb(8, 12, 20)
+half-blocks / 256
+▄▀
+ ▄▄
+styles (fg/bg):
+Indexed(203)/Indexed(78) | Indexed(203)/Indexed(78) | Indexed(233)/Indexed(233)
+Indexed(203)/Indexed(203) | Indexed(203)/Indexed(78) | Indexed(69)/Indexed(233)
+half-blocks / basic
+▄▀
+ ▄▄
+styles (fg/bg):
+LightRed/DarkGray | LightRed/DarkGray | Black/Black
+LightRed/LightRed | LightRed/DarkGray | White/Black
+half-blocks / none
+▄▀
+ ▄▄
+styles (fg/bg):
+Reset/Reset | Reset/Reset | Reset/Reset
+Reset/Reset | Reset/Reset | Reset/Reset

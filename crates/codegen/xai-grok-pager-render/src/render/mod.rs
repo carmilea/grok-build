@@ -10,6 +10,7 @@ pub mod osc8;
 pub mod preview_overlay;
 pub mod renderable;
 pub mod scrollbar;
+pub mod subcell;
 pub mod terminal_output;
 pub mod tool_paths;
 pub mod video_overlay;

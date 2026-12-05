@@ -1,0 +1,28 @@
+---
+source: crates/codegen/xai-grok-pager-render/src/render/subcell/tests.rs
+expression: snapshot_fixture(glyphs)
+---
+quadrants / truecolor
+▞▖
+ ▝▚
+styles (fg/bg):
+Rgb(240, 64, 72)/Rgb(64, 220, 144) | Rgb(64, 220, 144)/Rgb(8, 12, 20) | Rgb(8, 12, 20)/Rgb(8, 12, 20)
+Rgb(240, 64, 72)/Rgb(240, 64, 72) | Rgb(64, 220, 144)/Rgb(8, 12, 20) | Rgb(64, 220, 144)/Rgb(8, 12, 20)
+quadrants / 256
+▞▖
+ ▝▚
+styles (fg/bg):
+Indexed(203)/Indexed(78) | Indexed(78)/Indexed(233) | Indexed(233)/Indexed(233)
+Indexed(203)/Indexed(203) | Indexed(78)/Indexed(233) | Indexed(78)/Indexed(233)
+quadrants / basic
+▞▖
+ ▝▚
+styles (fg/bg):
+LightRed/DarkGray | DarkGray/Black | Black/Black
+LightRed/LightRed | DarkGray/Black | DarkGray/Black
+quadrants / none
+▞▖
+ ▝▚
+styles (fg/bg):
+Reset/Reset | Reset/Reset | Reset/Reset
+Reset/Reset | Reset/Reset | Reset/Reset

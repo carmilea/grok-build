@@ -14462,6 +14462,7 @@ dependencies = [
  "documented",
  "dunce",
  "image",
+ "insta",
  "libc",
  "linkify",
  "notify",
