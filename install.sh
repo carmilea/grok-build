@@ -1,13 +1,17 @@
 #!/bin/sh
 # install.sh — fetch and install the latest Grokzilla release binary as `gz`.
 #
-#   curl -fsSL https://raw.githubusercontent.com/carmilea/grok-build/main/install.sh | sh
+#   Fetch this repository's install.sh and pipe it to sh.
 #
 # Honors GROK_INSTALL_DIR to override the install location (default
 # $HOME/.local/bin). No sudo; installs a single user-owned binary.
 set -eu
 
-REPO="carmilea/grok-build"
+# BEGIN GENERATED release defaults (checked by scripts/check-release.sh)
+GROKZILLA_OWNER=carmilea
+GROKZILLA_RELEASE_REPO_NAME=grok-build
+# END GENERATED release defaults
+REPO="$GROKZILLA_OWNER/$GROKZILLA_RELEASE_REPO_NAME"
 INSTALL_DIR="${GROK_INSTALL_DIR:-$HOME/.local/bin}"
 
 err() {
@@ -72,7 +76,8 @@ fork_version="$(echo "$version" | sed -E 's/^fork-//; s/^([0-9]+\.[0-9]+\.[0-9]+
 asset="$(echo "$release_json" \
   | grep -o "\"[A-Za-z0-9._-]*-${asset_os}\.tar\.gz\"" | tr -d '"' | head -1 || true)"
 [ -n "$asset" ] || asset="grokzilla-${fork_version}-${asset_os}.tar.gz"
-url="https://github.com/$REPO/releases/download/$version/$asset"
+base_url="https://github.com/$REPO/releases/download/$version"
+url="$base_url/$asset"
 
 # ---- download & verify --------------------------------------------------------
 
@@ -87,6 +92,41 @@ elif command -v wget >/dev/null 2>&1; then
 else
   err "need 'curl' or 'wget' to download $asset"
 fi
+
+fetch_file() {
+  remote_url=$1
+  destination=$2
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL "$remote_url" -o "$destination"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q "$remote_url" -O "$destination"
+  else
+    return 1
+  fi
+}
+
+# Always verify the archive digest. If a public minisign key is supplied, also
+# verify the signed checksum manifest before trusting it.
+fetch_file "$base_url/SHA256SUMS" "$tmpdir/SHA256SUMS" \
+  || err "could not download SHA256SUMS for $version"
+if [ -n "${GROKZILLA_MINISIGN_PUBLIC_KEY:-}" ]; then
+  command -v minisign >/dev/null 2>&1 \
+    || err "minisign is required when GROKZILLA_MINISIGN_PUBLIC_KEY is set"
+  fetch_file "$base_url/SHA256SUMS.minisig" "$tmpdir/SHA256SUMS.minisig" \
+    || err "could not download SHA256SUMS.minisig for $version"
+  printf '%s\n' "$GROKZILLA_MINISIGN_PUBLIC_KEY" > "$tmpdir/release.pub"
+  minisign -V -P "$(cat "$tmpdir/release.pub")" \
+    -m "$tmpdir/SHA256SUMS" -x "$tmpdir/SHA256SUMS.minisig" \
+    || err "release checksum signature verification failed"
+fi
+expected_sha="$(awk -v asset="$asset" '$2 == asset {print $1}' "$tmpdir/SHA256SUMS")"
+[ -n "$expected_sha" ] || err "SHA256SUMS has no entry for $asset"
+if command -v shasum >/dev/null 2>&1; then
+  actual_sha="$(shasum -a 256 "$tmpdir/$asset" | awk '{print $1}')"
+else
+  actual_sha="$(sha256sum "$tmpdir/$asset" | awk '{print $1}')"
+fi
+[ "$actual_sha" = "$expected_sha" ] || err "checksum mismatch for $asset"
 
 tar -tzf "$tmpdir/$asset" 2>/dev/null | grep -qx gz \
   || err "downloaded tarball does not contain a 'gz' binary; aborting"

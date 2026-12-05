@@ -99,6 +99,9 @@ jobs:
           version: '29.3'
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Release configuration and notice checks
+        run: ./scripts/check-release.sh --static
+
       - name: Egress audit (MUST be clean before anything else)
         run: make audit
 

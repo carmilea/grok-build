@@ -1,0 +1,13 @@
+Grokzilla
+Copyright 2023-2026 SpaceXAI
+
+This distribution contains software originally developed by xAI and released
+under the Apache License, Version 2.0. The upstream copyright notice above is
+preserved. See LICENSE for the complete Apache License 2.0 text.
+
+Files in this distribution have been modified for Grokzilla.
+
+This notice does not grant any right to use xAI, SpaceXAI, Grok, or Grokzilla
+trademarks. Third-party components remain under their respective licenses;
+see THIRD-PARTY-NOTICES, TOOLS-THIRD-PARTY-NOTICES.md, and
+VENDORED-THIRD-PARTY-NOTICES for their attribution and license notices.

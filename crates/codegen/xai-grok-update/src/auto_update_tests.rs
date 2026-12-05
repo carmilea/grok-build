@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn release_addresses_come_from_the_shared_configuration() {
+    assert_eq!(
+        FORK_RELEASES_URL,
+        format!(
+            "https://github.com/{}/releases",
+            env!("GROKZILLA_RELEASE_REPOSITORY")
+        )
+    );
+    assert_eq!(
+        FORK_RELEASES_API,
+        format!(
+            "https://api.github.com/repos/{}/releases/latest",
+            env!("GROKZILLA_RELEASE_REPOSITORY")
+        )
+    );
+}
+
+#[test]
 fn test_tmp_download_path_is_unique_per_version_and_per_attempt() {
     // The old `with_extension("tmp")` collapsed every 0.1.x versioned name onto a single `grok-0.1.tmp`
     // The helper must keep distinct versions distinct AND make repeated attempts (same process, e.g. concurrent tokio tasks) unique.

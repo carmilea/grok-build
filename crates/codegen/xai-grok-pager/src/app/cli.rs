@@ -129,6 +129,8 @@ See ~/.grok/README.md for more information.
         #[arg(long, hide = true)]
         auto: bool,
     },
+    /// Print Apache, upstream, and third-party license notices
+    Notices,
     /// Print version information
     #[command(visible_alias = "v")]
     Version {
@@ -1125,6 +1127,16 @@ mod tests {
         let args = PagerArgs::try_parse_from(["gz", "--mode=flow", "-p", "draft"]).unwrap();
         assert_eq!(args.agent_mode.as_deref(), Some("flow"));
         assert_eq!(args.single.as_deref(), Some("draft"));
+    }
+
+    #[test]
+    fn notices_command_parses() {
+        assert!(matches!(
+            PagerArgs::try_parse_from(["gz", "notices"])
+                .unwrap()
+                .command,
+            Some(Command::Notices)
+        ));
     }
 
     #[test]

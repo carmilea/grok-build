@@ -251,8 +251,8 @@ pub fn print_update_status(status: &UpdateStatus, json: bool) -> anyhow::Result<
 
 /// This fork's releases, not upstream's. Tags are `fork-X.Y.Z.N`; the binary
 /// they ship reports `X.Y.Z-s`.
-pub const FORK_RELEASES_URL: &str = "https://github.com/carmilea/grok-build/releases";
-const FORK_RELEASES_API: &str = "https://api.github.com/repos/carmilea/grok-build/releases/latest";
+pub const FORK_RELEASES_URL: &str = env!("GROKZILLA_RELEASES_URL");
+const FORK_RELEASES_API: &str = env!("GROKZILLA_RELEASES_API");
 
 /// The newest fork release tag (e.g. `fork-1.0.45.3`), from this repo's own
 /// GitHub releases — the same endpoint `install.sh` resolves against.
@@ -2732,10 +2732,13 @@ pub async fn run_update(
              privacy-hardened build and re-enable telemetry, error reporting\n\
              and the managed-config sync. Upgrade the fork instead:\n\
              \n\
-             \x20 brew update && brew upgrade carmilea/grok/grok\n\
-             \x20 curl -fsSL https://raw.githubusercontent.com/carmilea/grok-build/main/install.sh | sh\n\
+             \x20 brew update && brew upgrade {}\n\
+             \x20 curl -fsSL https://raw.githubusercontent.com/{}/main/install.sh | sh\n\
              \n\
-             Releases: https://github.com/carmilea/grok-build/releases"
+             Releases: {}",
+            env!("GROKZILLA_HOMEBREW_TAP"),
+            env!("GROKZILLA_REPOSITORY"),
+            FORK_RELEASES_URL,
         );
         return Ok(None);
     }

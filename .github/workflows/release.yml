@@ -1,30 +1,20 @@
 name: release
 
-# Release pipeline for the fork. Push a fork-* tag (see PATCH.MD §3 step 7:
-# `git tag -a fork-<UPSTREAM>.<N>`) to build grok for Linux and macOS and
-# publish the binaries on a GitHub Release. Windows is intentionally absent:
-# upstream supports macOS and Linux build hosts; Windows builds are
-# best-effort and untested from this tree.
-#
-# workflow_dispatch builds the same matrix without cutting a release
-# (artifacts only, for pipeline testing).
-
+# workflow_dispatch builds, hashes, signs, and uploads the complete matrix
+# without creating a release or changing the tap.
 on:
   push:
     tags: ['fork-*']
   workflow_dispatch:
 
 permissions:
-  contents: write # create GitHub Releases
+  contents: write
 
 concurrency:
   group: release-${{ github.ref }}
-  # Re-tagging supersedes: only the newest commit on a given fork-* tag runs.
   cancel-in-progress: true
 
 jobs:
-  # Re-verify before shipping anything: the audit is behavioral — it checks
-  # that the privacy guards gate, not that comments exist.
   gate:
     runs-on: ubuntu-latest
     steps:
@@ -34,18 +24,17 @@ jobs:
       - name: Free runner disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/share/powershell /usr/share/swift || true
+            /usr/local/share/powershell /usr/local/share/swift || true
           docker rmi -f $(docker images -aq) 2>/dev/null || true
       - name: Add swap
         run: |
           if swapon --show | grep -q '/swapfile'; then
-            echo "swap already active:"; swapon --show
+            swapon --show
           else
             sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile
             sudo mkswap /swapfile && sudo swapon /swapfile
           fi
       - name: Install Rust (channel from rust-toolchain.toml)
-        shell: bash
         run: |
           channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$channel" --profile minimal
@@ -53,12 +42,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-targets: "false"
-      # bin/protoc is a dotslash shim for local dev; CI runners don't have
-      # dotslash, so install the same pinned protoc version instead.
       - uses: arduino/setup-protoc@v3
         with:
           version: '29.3'
           repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Release configuration and notice checks
+        run: ./scripts/check-release.sh --static
       - name: Egress audit
         run: make audit
       - name: Fast test gate
@@ -85,118 +74,139 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
       - name: Free runner disk space (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/share/powershell /usr/share/swift || true
+            /usr/local/share/powershell /usr/local/share/swift || true
           docker rmi -f $(docker images -aq) 2>/dev/null || true
       - name: Add swap (Linux)
         if: runner.os == 'Linux'
         run: |
-          if swapon --show | grep -q '/swapfile'; then
-            echo "swap already active:"; swapon --show
-          else
+          if ! swapon --show | grep -q '/swapfile'; then
             sudo fallocate -l 8G /swapfile && sudo chmod 600 /swapfile
             sudo mkswap /swapfile && sudo swapon /swapfile
           fi
       - name: Install Rust (channel from rust-toolchain.toml)
-        shell: bash
         run: |
           channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$channel" --profile minimal --target "${{ matrix.target }}"
           rustup default "$channel"
-
       - uses: Swatinem/rust-cache@v2
         with:
           cache-targets: "false"
-
-      # bin/protoc is a dotslash shim for local dev; CI runners don't have
-      # dotslash, so install the same pinned protoc version instead.
       - uses: arduino/setup-protoc@v3
         with:
           version: '29.3'
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      # Same derivation as the Makefile: the binary mirrors the crate
-      # version with a "-s" suffix (1.0.38 -> 1.0.38-s). The xai-grok-version
-      # crate stamps GROK_VERSION into the binary at compile time.
-      - name: Compute fork version
+      - name: Compute release version
         id: version
-        shell: bash
         run: |
           v="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/codegen/xai-grok-shell/Cargo.toml | head -1)-s"
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "GROK_VERSION=$v" >> "$GITHUB_ENV"
-          echo "building Grokzilla $v"
-
       - name: Build
         run: cargo build --release -p xai-grok-pager-bin --target ${{ matrix.target }}
         env:
           CARGO_INCREMENTAL: "0"
           CARGO_BUILD_JOBS: "3"
-
-      - name: Package
-        shell: bash
+      - name: Package archive and verify notices
         run: |
-          mkdir -p dist
-          cp "target/${{ matrix.target }}/release/gz" dist/gz
-          # Keep the legacy command in archives for the existing Homebrew formula.
-          cp dist/gz dist/grok
-          # Apache-2.0 §4: distributions must carry the license; keep
-          # third-party attribution alongside.
-          cp LICENSE THIRD-PARTY-NOTICES dist/
-          tar -czf "grokzilla-${{ steps.version.outputs.version }}-${{ matrix.name }}.tar.gz" -C dist gz grok LICENSE THIRD-PARTY-NOTICES
-
-      # .deb/.rpm are Linux-only artifacts; ubuntu-latest runners ship Go.
-      # Pinned (not @latest) so packaging output is reproducible across runs.
+          mkdir -p release
+          ./scripts/package-release.sh \
+            --binary "target/${{ matrix.target }}/release/gz" \
+            --version "${{ steps.version.outputs.version }}" \
+            --platform "${{ matrix.name }}" --output-dir release
+          tar -xzf "release/grokzilla-${{ steps.version.outputs.version }}-${{ matrix.name }}.tar.gz" -C release gz
+          ./release/gz notices > release/notices.txt
+          grep -q 'Files in this distribution have been modified' release/notices.txt
+          grep -q 'Third-Party Notices' release/notices.txt
+          grep -q 'Third-party notices — vendored crates under third_party/' release/notices.txt
+        shell: bash
       - name: Install nfpm
         if: matrix.name == 'linux-x86_64'
         run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.39.0
-
       - name: Build .deb/.rpm
         if: matrix.name == 'linux-x86_64'
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          "$(go env GOPATH)/bin/nfpm" package -f packaging/nfpm.yaml -p deb -t "grokzilla_${VERSION}_amd64.deb"
-          "$(go env GOPATH)/bin/nfpm" package -f packaging/nfpm.yaml -p rpm -t "grokzilla_${VERSION}_x86_64.rpm"
-
+          . ./scripts/release-config.sh
+          cp "release/grokzilla-${VERSION}-linux-x86_64.tar.gz" .
+          tar -xzf "grokzilla-${VERSION}-linux-x86_64.tar.gz" -C release gz
+          mkdir -p dist
+          cp release/gz dist/gz
+          "$(go env GOPATH)/bin/nfpm" package -f packaging/nfpm.yaml -p deb -t "release/grokzilla_${VERSION}_amd64.deb"
+          "$(go env GOPATH)/bin/nfpm" package -f packaging/nfpm.yaml -p rpm -t "release/grokzilla_${VERSION}_x86_64.rpm"
       - uses: actions/upload-artifact@v4
         with:
           name: grokzilla-${{ matrix.name }}
           path: |
-            grokzilla-*-${{ matrix.name }}.*
-            grokzilla_*.deb
-            grokzilla_*.rpm
+            release/*.tar.gz
+            release/*.deb
+            release/*.rpm
+          if-no-files-found: error
+
+  checksums:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+      - name: Collect artifacts
+        run: |
+          mkdir -p dist
+          find release -type f \( -name '*.tar.gz' -o -name '*.deb' -o -name '*.rpm' \) -exec cp {} dist/ \;
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install --yes minisign
+      - name: Hash and sign checksums
+        env:
+          # Repository secret: base64-encoded minisign secret key. Never log it.
+          GROKZILLA_MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          GROKZILLA_MINISIGN_PUBLIC_KEY: ${{ vars.MINISIGN_PUBLIC_KEY }}
+        run: |
+          [ -n "$GROKZILLA_MINISIGN_SECRET_KEY" ] || { echo 'MINISIGN_SECRET_KEY is required' >&2; exit 1; }
+          [ -n "$GROKZILLA_MINISIGN_PUBLIC_KEY" ] || { echo 'MINISIGN_PUBLIC_KEY repository variable is required' >&2; exit 1; }
+          printf '%s' "$GROKZILLA_MINISIGN_SECRET_KEY" | base64 --decode > "$RUNNER_TEMP/minisign.key"
+          chmod 600 "$RUNNER_TEMP/minisign.key"
+          export GROKZILLA_MINISIGN_SECRET_KEY="$RUNNER_TEMP/minisign.key"
+          cd dist
+          ../scripts/sign-checksums.sh ./*
+          printf '%s\n' "$GROKZILLA_MINISIGN_PUBLIC_KEY" > grokzilla-minisign.pub
+          minisign -V -P "$GROKZILLA_MINISIGN_PUBLIC_KEY" -m SHA256SUMS -x SHA256SUMS.minisig
+          shasum -a 256 -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-manifests
+          path: |
+            dist/SHA256SUMS
+            dist/SHA256SUMS.minisig
+            dist/grokzilla-minisign.pub
           if-no-files-found: error
 
   release:
-    needs: build
-    # Tag pushes only; workflow_dispatch stops at artifacts.
+    needs: [build, checksums]
     if: startsWith(github.ref, 'refs/tags/fork-')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-      # Idempotent: re-fired runs on the same tag (release candidates) must
-      # not fail because the release already exists — create if missing,
-      # then upload/overwrite assets either way.
+        with:
+          path: release
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          . ./scripts/release-config.sh
           tag="${{ github.ref_name }}"
           v="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/codegen/xai-grok-shell/Cargo.toml | head -1)-s"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --title "Grokzilla $v ($tag)" --generate-notes
+          if ! gh release view "$tag" --repo "$GROKZILLA_RELEASE_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GROKZILLA_RELEASE_REPOSITORY" --title "Grokzilla $v ($tag)" --generate-notes
           fi
-          gh release upload "$tag" grokzilla-*/*.tar.gz grokzilla-*/*.deb grokzilla-*/*.rpm --clobber
+          find release -type f -exec gh release upload "$tag" --repo "$GROKZILLA_RELEASE_REPOSITORY" {} --clobber \;
 
-  # Keeps carmilea/homebrew-grok pointed at the newest release. GH_PAT is a
-  # PAT (repo scope) set via: gh auth token | gh secret set GH_PAT --repo
-  # carmilea/grok-build — GITHUB_TOKEN can't push to a different repo.
   tap:
     needs: release
     if: startsWith(github.ref, 'refs/tags/fork-')
@@ -204,75 +214,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: grok-build
+          path: source
+      - name: Read release locations
+        id: locations
+        run: |
+          . ./source/scripts/release-config.sh
+          echo "tap=$GROKZILLA_TAP_REPOSITORY" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
-          repository: carmilea/homebrew-grok
+          repository: ${{ steps.locations.outputs.tap }}
           token: ${{ secrets.GH_PAT }}
           path: tap
-
+      - uses: actions/download-artifact@v4
+        with:
+          name: grokzilla-macos-arm64
+          path: release
       - name: Update formula
         run: |
-          tag="${{ github.ref_name }}"
-          v="$(sed -n 's/^version = "\(.*\)"/\1/p' grok-build/crates/codegen/xai-grok-shell/Cargo.toml | head -1)-s"
-          asset="grokzilla-${v}-macos-arm64.tar.gz"
-          url="https://github.com/carmilea/grok-build/releases/download/${tag}/${asset}"
-
-          curl -fsSL "$url" -o "$asset"
-          sha256="$(sha256sum "$asset" | cut -d' ' -f1)"
-
-          formula="tap/Formula/grok.rb"
-          prev_version="$(sed -n 's|^  version \"\(.*\)\"|\1|p' "$formula" | head -1)"
-          prev_sha="$(sed -n 's|^  sha256 \"\(.*\)\"|\1|p' "$formula" | head -1)"
-          prev_revision="$(sed -n 's|^  revision \([0-9][0-9]*\)$|\1|p' "$formula" | head -1)"
-
-          sed -i \
-            -e "s|^  version \".*\"|  version \"${v}\"|" \
-            -e "s|^  url \".*\"|  url \"${url}\"|" \
-            -e "s|^  sha256 \".*\"|  sha256 \"${sha256}\"|" \
-            "$formula"
-
-          # Homebrew only treats a same-version formula as an upgrade when
-          # `revision` bumps. Our version is crate-derived (X.Y.Z-s), so an
-          # RC -> official move or a .N fork bump keeps the same string:
-          # fresh version -> reset revision; same version, new sha -> bump.
-          if [ "$prev_version" != "$v" ]; then
-            sed -i '/^  revision [0-9][0-9]*$/d' "$formula"
-          elif [ "$prev_sha" != "$sha256" ]; then
-            next=$(( ${prev_revision:-0} + 1 ))
-            if [ -n "$prev_revision" ]; then
-              sed -i "s|^  revision [0-9][0-9]*\$|  revision ${next}|" "$formula"
-            else
-              # Anchor on `license`, not `sha256`: Homebrew's component order
-              # is url, version, sha256, license, revision, and `brew audit`
-              # fails with "license should be put before revision" if the line
-              # lands directly after sha256.
-              awk -v n="$next" '{print} /^  license / && !d {print "  revision " n; d=1}' \
-                "$formula" > "$formula.tmp" && mv "$formula.tmp" "$formula"
-            fi
-          fi
-          # The archive carries both names; install and test the primary gz command.
-          if ! grep -q 'bin.install "gz"' "$formula"; then
-            sed -i '/bin\.install "grok"/i\  bin.install "gz"' "$formula"
-          fi
-          sed -i -E 's/system "grok", "--version"/system "gz", "--version"/g' "$formula"
-          cat "$formula"
-
+          . ./source/scripts/release-config.sh
+          v="$(sed -n 's/^version = "\(.*\)"/\1/p' source/crates/codegen/xai-grok-shell/Cargo.toml | head -1)-s"
+          ./source/scripts/update-homebrew-formula.sh "$PWD/tap" "${{ github.ref_name }}" "$v" \
+            "$PWD/release/grokzilla-${v}-macos-arm64.tar.gz"
       - name: Commit and push if changed
         working-directory: tap
         run: |
-          # Authorship hard rule (PATCH.md, AGENTS.md): every commit this repo
-          # produces — including tap commits — lists only the owner. A bot
-          # identity here is what the `authorship` job in test.yml rejects.
-          # This was fixed once before and silently lost when a later
-          # force-push of main rewrote history without it; the tap commit for
-          # fork-1.0.45.1 regressed to the bot as a result.
+          . ../source/scripts/release-config.sh
           git config user.name "Cindy Parkar"
           git config user.email "cynn.ayres@gmail.com"
           if git diff --quiet; then
             echo "formula already up to date; nothing to push"
             exit 0
           fi
-          git add Formula/grok.rb
+          git add "Formula/$GROKZILLA_TAP_FORMULA.rb"
           git commit -m "Grokzilla ${{ github.ref_name }}: update formula"
           git push origin HEAD:main

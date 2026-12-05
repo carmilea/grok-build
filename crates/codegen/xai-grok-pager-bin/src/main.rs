@@ -50,6 +50,7 @@ use xai_grok_telemetry::process_info::{
     Entrypoint, Interactivity, ProcessIdentity, ReleaseChannel, set_identity, set_release_channel,
 };
 mod agent_command;
+mod notices;
 fn process_identity(command: Option<&Command>, is_interactive: bool) -> Option<ProcessIdentity> {
     use xai_grok_telemetry::process_info::LeaderMode::Standalone;
     let (entrypoint, interactivity) = match command {
@@ -74,6 +75,7 @@ fn process_identity(command: Option<&Command>, is_interactive: bool) -> Option<P
             | Command::Export(_)
             | Command::Trace(_)
             | Command::Update { .. }
+            | Command::Notices
             | Command::Version { .. }
             | Command::Completions { .. }
             | Command::Worktree(_)
@@ -115,6 +117,7 @@ fn command_needs_pre_sandbox_policy_heal(command: Option<&Command>) -> bool {
             | Command::Export(_)
             | Command::Trace(_)
             | Command::Update { .. }
+            | Command::Notices
             | Command::Version { .. }
             | Command::Completions { .. }
             | Command::DiskUsage(_)
@@ -2222,6 +2225,10 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
             Command::Config(config_args) => {
                 init_tracing_simple("cli");
                 return xai_grok_pager::config_cmd::run(config_args);
+            }
+            Command::Notices => {
+                notices::write_notices(std::io::stdout().lock())?;
+                return Ok(());
             }
             Command::Version { json } => {
                 if json {

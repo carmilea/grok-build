@@ -125,6 +125,9 @@ version: ## Show crate version vs installed binary version
 	@echo "HEAD:     $$(git rev-parse --short HEAD)"
 	@echo "installed: $$($(HOME)/.local/bin/grok --version 2>/dev/null || echo '(not installed)')"
 
+release-check: ## Static release checks; set BINARY to also package and run gz notices
+	./scripts/check-release.sh $(if $(BINARY),--binary $(BINARY),--static)
+
 # ---- Tests --------------------------------------------------------------------
 
 check: ## cargo check --workspace

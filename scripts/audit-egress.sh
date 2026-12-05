@@ -267,11 +267,13 @@ else
   note "the fork lookup must precede get_latest_version() and the flag must be literally true"
 fi
 
-# The fork's own release endpoint must stay this repo's GitHub releases.
-if grep -q 'https://api.github.com/repos/carmilea/grok-build/releases/latest' "$AU"; then
-  ok "fork release check points at carmilea/grok-build"
+# The update crate receives the shared public release endpoint at compile time.
+if grep -q 'env!("GROKZILLA_RELEASES_API")' "$AU" \
+  && grep -q 'cargo:rustc-env=GROKZILLA_RELEASES_API=https://api.github.com/repos/{owner}/{repository}/releases/latest' \
+    crates/codegen/xai-grok-update/build.rs; then
+  ok "fork release check uses packaging/release.env"
 else
-  bad "the fork release endpoint changed"
+  bad "the fork release endpoint is not derived from shared release configuration"
 fi
 
 # Closed-set guard for the whole class: every update entry point the CLI can

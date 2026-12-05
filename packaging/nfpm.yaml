@@ -13,7 +13,7 @@ version: "${VERSION}"
 maintainer: carmilea
 description: |
   Grokzilla: multi-provider agentic coding with privacy-hardened defaults
-homepage: https://github.com/carmilea/grok-build
+homepage: "https://github.com/${GROKZILLA_REPOSITORY}"
 license: Apache-2.0
 
 contents:
@@ -23,5 +23,11 @@ contents:
       mode: 0755
   - src: LICENSE
     dst: /usr/share/doc/grokzilla/LICENSE
+  - src: NOTICE
+    dst: /usr/share/doc/grokzilla/NOTICE
   - src: THIRD-PARTY-NOTICES
     dst: /usr/share/doc/grokzilla/THIRD-PARTY-NOTICES
+  - src: crates/codegen/xai-grok-tools/THIRD_PARTY_NOTICES.md
+    dst: /usr/share/doc/grokzilla/TOOLS-THIRD-PARTY-NOTICES.md
+  - src: third_party/NOTICE
+    dst: /usr/share/doc/grokzilla/VENDORED-THIRD-PARTY-NOTICES
