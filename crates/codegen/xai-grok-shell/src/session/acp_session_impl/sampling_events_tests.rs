@@ -12,7 +12,10 @@ fn own_request(actor: &SessionActor, request_id: &xai_grok_sampler::RequestId) {
 }
 
 #[tokio::test(flavor = "current_thread")]
+#[serial_test::serial]
 async fn rejected_usage_updates_ledger_without_context_or_turn_changes() {
+    let home = tempfile::TempDir::new().unwrap();
+    let _home = xai_grok_test_support::EnvGuard::set("GROK_HOME", home.path());
     let local = tokio::task::LocalSet::new();
     local
         .run_until(async {
@@ -56,6 +59,42 @@ async fn rejected_usage_updates_ledger_without_context_or_turn_changes() {
             assert_eq!(ledger.totals.cache_creation_tokens, 10);
             assert_eq!(ledger.main_loop_model_calls, 0);
             assert_eq!(actor.chat_state_handle.get_total_tokens().await, before);
+
+            let accepted = xai_grok_sampler::RequestId::random();
+            own_request(&actor, &accepted);
+            actor
+                .handle_sampling_event(xai_grok_sampler::SamplingEvent::ResponseUsage {
+                    request_id: accepted,
+                    usage: Some(xai_grok_sampling_types::TokenUsage {
+                        prompt_tokens: 30,
+                        completion_tokens: 4,
+                        total_tokens: 34,
+                        reasoning_tokens: 2,
+                        cached_prompt_tokens: 5,
+                        cache_creation_prompt_tokens: 6,
+                    }),
+                    accepted: true,
+                    rejection: None,
+                })
+                .await;
+            let reader = xai_grokzilla_state::StateReader::open(
+                xai_grokzilla_state::default_db_path(home.path()),
+            )
+            .await
+            .unwrap();
+            let totals = reader.usage_totals(None).await.unwrap();
+            assert_eq!(totals.attempts, 2);
+            assert_eq!(totals.accepted_attempts, 1);
+            assert_eq!(totals.rejected_attempts, 1);
+            assert_eq!(totals.input_tokens, 130);
+            assert_eq!(totals.cache_read_tokens, 65);
+            assert_eq!(totals.cache_write_tokens, 16);
+            crate::session::grokzilla_state::shared_writer(home.path())
+                .await
+                .unwrap()
+                .shutdown()
+                .await
+                .unwrap();
         })
         .await;
 }

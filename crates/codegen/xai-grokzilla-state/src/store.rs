@@ -109,6 +109,27 @@ impl Store {
         })
     }
 
+    pub(crate) fn fail_interrupted_swarms(&mut self, ended_at_ms: i64) -> Result<Vec<String>> {
+        self.write(|tx| {
+            let mut statement = tx.prepare(
+                "SELECT run_id FROM runs
+                 WHERE kind = 'swarm' AND status IN ('running', 'paused')
+                 ORDER BY created_at_ms, run_id",
+            )?;
+            let run_ids = statement
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            drop(statement);
+            tx.execute(
+                "UPDATE runs SET status = 'failed', failure_reason = ?1,
+                        updated_at_ms = ?2, ended_at_ms = ?2
+                 WHERE kind = 'swarm' AND status IN ('running', 'paused')",
+                params![crate::INTERRUPTED_SWARM_REASON, ended_at_ms],
+            )?;
+            Ok(run_ids)
+        })
+    }
+
     pub(crate) fn update_run(&mut self, run_id: &str, update: RunUpdate) -> Result<Run> {
         self.write(|tx| {
             let changed = tx.execute(
@@ -454,7 +475,8 @@ impl Store {
                  VALUES (?1, ?2, ?3)
                  ON CONFLICT(provider) DO UPDATE SET
                     fetched_at_ms = excluded.fetched_at_ms,
-                    catalog_json = excluded.catalog_json",
+                    catalog_json = excluded.catalog_json
+                 WHERE excluded.fetched_at_ms >= model_catalog.fetched_at_ms",
                 params![catalog.provider, catalog.fetched_at_ms, json],
             )?;
             Ok(())

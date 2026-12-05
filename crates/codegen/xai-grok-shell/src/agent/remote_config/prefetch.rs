@@ -104,7 +104,7 @@ fn run_models_prefetch(
     let fetch_auth = env.model_fetch_auth;
     let endpoints = env.endpoints;
     let auth = env.auth;
-    run_catalog_prefetch(
+    let models = run_catalog_prefetch(
         cancel,
         &expected,
         || fetch_models_uncommitted(&endpoints, auth.as_ref(), fetch_auth, true),
@@ -117,7 +117,17 @@ fn run_models_prefetch(
                 models_fetch_enabled(&endpoints, auth.as_ref()),
             )
         },
-    )
+    );
+    if let Some(models) = models.as_ref() {
+        crate::session::grokzilla_state::persist_models(
+            &crate::util::grok_home::grok_home(),
+            models,
+            None,
+            &expected,
+            chrono::Utc::now(),
+        );
+    }
+    models
 }
 
 pub(crate) fn start_initial_models_load(

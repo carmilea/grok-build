@@ -13,6 +13,7 @@ mod owner_only;
 mod reader;
 mod rebuild;
 mod schema;
+mod startup;
 mod store;
 mod types;
 mod writer;
@@ -24,6 +25,7 @@ pub use rebuild::{
     load_recovery, rebuild, rebuild_from_disk,
 };
 pub use schema::USER_VERSION;
+pub use startup::open_with_recovery;
 pub use types::*;
 pub use writer::StateWriter;
 

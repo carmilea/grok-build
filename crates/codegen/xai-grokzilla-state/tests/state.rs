@@ -550,6 +550,44 @@ async fn abrupt_process_exit_preserves_commits_and_rolls_back_partial_transactio
         .open_readonly(&db)
         .unwrap();
     assert!(raw.execute("CREATE TABLE nope(value TEXT)", []).is_err());
+    drop(raw);
+
+    let writer = open_with_recovery(&db, RebuildPaths::default())
+        .await
+        .unwrap();
+    let reopened = writer.reader().run("crash").await.unwrap().unwrap();
+    assert_eq!(reopened.status, RunStatus::Failed);
+    assert_eq!(
+        reopened.failure_reason.as_deref(),
+        Some(INTERRUPTED_SWARM_REASON)
+    );
+    writer.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn startup_recreates_missing_database() {
+    let temp = TempDir::new().unwrap();
+    let db = temp.path().join("state.sqlite");
+    let writer = open_with_recovery(&db, RebuildPaths::default())
+        .await
+        .unwrap();
+    writer
+        .upsert_session(SessionMetadata {
+            session_id: "new".into(),
+            transcript_path: None,
+            cwd: None,
+            title: None,
+            model: None,
+            parent_session_id: None,
+            branch_point: None,
+            branch_label: None,
+            created_at_ms: 1,
+            updated_at_ms: 1,
+        })
+        .await
+        .unwrap();
+    assert!(writer.reader().session("new").await.unwrap().is_some());
+    writer.shutdown().await.unwrap();
 }
 
 #[tokio::test]

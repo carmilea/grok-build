@@ -14847,6 +14847,7 @@ dependencies = [
  "xai-grok-tools",
  "xai-grok-version",
  "xai-grok-workspace",
+ "xai-grokzilla-state",
  "xai-hooks-plugins-types",
  "xai-hunk-tracker",
  "xai-interjection-core",

@@ -38,12 +38,22 @@ pub(crate) fn prefetch_models_blocking(
 ) -> Option<IndexMap<String, ModelEntry>> {
     let source = active_model_source(endpoints, fetch_auth);
     let scope = resolve_models_cache_scope(endpoints, fetch_auth, auth);
-    prefetch_catalog_blocking(
+    let models = prefetch_catalog_blocking(
         &ModelsCacheManager::new(),
         &scope,
         crate::agent::remote_config::models_fetch_enabled(endpoints, auth),
         || fetched_model_map(&source, auth, endpoints, fetch_auth),
-    )
+    );
+    if let Some(models) = models.as_ref() {
+        crate::session::grokzilla_state::persist_models(
+            &crate::util::grok_home::grok_home(),
+            models,
+            None,
+            &scope,
+            chrono::Utc::now(),
+        );
+    }
+    models
 }
 
 pub(in crate::agent::remote_config) fn fetch_models_uncommitted(

@@ -262,13 +262,24 @@ impl ModelsManager {
             auth_manager.current_or_expired().as_ref(),
         );
         let mut cached_etag = None;
-        let prefetched_models = prefetched_models.or_else(|| {
-            let cache = ModelsCacheManager::new();
-            cache.load_fresh(&scope).map(|c| {
-                cached_etag = c.etag;
-                c.models
+        let prefetched_models = prefetched_models
+            .or_else(|| {
+                let cache = ModelsCacheManager::new();
+                cache.load_fresh(&scope).map(|c| {
+                    cached_etag = c.etag;
+                    c.models
+                })
             })
-        });
+            .or_else(|| {
+                crate::session::grokzilla_state::cached_models(
+                    &crate::util::grok_home::grok_home(),
+                    &scope,
+                )
+                .map(|cached| {
+                    cached_etag = cached.etag;
+                    cached.models
+                })
+            });
         let has_prefetched = prefetched_models.is_some();
         let catalog = resolve_model_catalog(cfg, prefetched_models.clone());
 
@@ -1287,7 +1298,19 @@ impl ModelsManager {
             );
             return false;
         };
-        self.apply_catalog_fenced(config, new_prefetched, new_etag, Some(generation))
+        let cached_models = new_prefetched.clone();
+        let cached_etag = new_etag.clone();
+        let applied = self.apply_catalog_fenced(config, new_prefetched, new_etag, Some(generation));
+        if applied {
+            crate::session::grokzilla_state::persist_models(
+                &crate::util::grok_home::grok_home(),
+                &cached_models,
+                cached_etag.as_deref(),
+                &self.cache_scope(),
+                chrono::Utc::now(),
+            );
+        }
+        applied
     }
 
     pub fn allowlist_excludes_all(&self) -> bool {

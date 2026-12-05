@@ -25,7 +25,7 @@ struct WriterInner {
     tx: mpsc::Sender<Command>,
     path: PathBuf,
     board_events: broadcast::Sender<BoardPost>,
-    worker: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    worker: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 /// Cloneable async handle to the one blocking thread that owns every write.
@@ -54,7 +54,7 @@ impl StateWriter {
         .await??;
         let (tx, mut rx) = mpsc::channel(256);
         let (board_events, _) = broadcast::channel(256);
-        let worker = tokio::task::spawn_blocking(move || {
+        let worker = std::thread::spawn(move || {
             let mut store = store;
             while let Some(command) = rx.blocking_recv() {
                 match command {
@@ -117,7 +117,12 @@ impl StateWriter {
                 .await
                 .map_err(|_| StateError::WriterClosed)?;
             response.await.map_err(|_| StateError::WriterClosed)?;
-            worker.await?;
+            tokio::task::spawn_blocking(move || {
+                worker
+                    .join()
+                    .map_err(|_| StateError::Invalid("writer thread panicked".into()))
+            })
+            .await??;
         }
         Ok(())
     }
@@ -149,6 +154,11 @@ impl StateWriter {
 
     pub async fn create_run(&self, run: NewRun) -> Result<Run> {
         self.write(move |store| store.create_run(run)).await
+    }
+
+    pub async fn fail_interrupted_swarms(&self, ended_at_ms: i64) -> Result<Vec<String>> {
+        self.write(move |store| store.fail_interrupted_swarms(ended_at_ms))
+            .await
     }
 
     pub async fn update_run(&self, run_id: impl Into<String>, update: RunUpdate) -> Result<Run> {

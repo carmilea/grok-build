@@ -326,10 +326,10 @@ impl SessionActor {
                 }
             }
             SamplingEvent::ResponseUsage {
+                request_id,
                 usage,
                 accepted,
                 rejection,
-                ..
             } => {
                 let sampling = self.chat_state_handle.get_sampling_config().await;
                 let model = sampling
@@ -355,6 +355,28 @@ impl SessionActor {
                         reasoning_tokens = usage.reasoning_tokens,
                         "provider response usage"
                     );
+                }
+                if let Some(usage) = usage.as_ref() {
+                    crate::session::grokzilla_state::record_usage(
+                        &crate::util::grok_home::grok_home(),
+                        xai_grokzilla_state::UsageAttempt {
+                            attempt_id: request_id.as_str().to_owned(),
+                            session_id: Some(self.session_id_string()),
+                            run_id: None,
+                            agent_id: None,
+                            provider: backend.unwrap_or_else(|| "unknown".into()),
+                            model: model.to_owned(),
+                            accepted,
+                            input_tokens: u64::from(usage.prompt_tokens),
+                            output_tokens: u64::from(usage.completion_tokens),
+                            cache_read_tokens: u64::from(usage.cached_prompt_tokens),
+                            cache_write_tokens: u64::from(usage.cache_creation_prompt_tokens),
+                            reasoning_tokens: u64::from(usage.reasoning_tokens),
+                            cost_usd_ticks: None,
+                            created_at_ms: chrono::Utc::now().timestamp_millis(),
+                        },
+                    )
+                    .await;
                 }
                 if !accepted {
                     if let Some(usage) = usage {

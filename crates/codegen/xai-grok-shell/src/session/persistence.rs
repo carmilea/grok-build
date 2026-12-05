@@ -2909,7 +2909,7 @@ pub(crate) async fn new(
         session_kind,
     } = deps;
     let root_dir = grok_home();
-    let storage = JsonlStorageAdapter::with_root(root_dir);
+    let storage = JsonlStorageAdapter::with_root(root_dir.clone());
 
     let mut summary = storage.init_session(info, model_id.clone()).await?;
     touch_worktree_for_session(info).await;
@@ -2934,6 +2934,12 @@ pub(crate) async fn new(
         storage.update_current_model(info, &model_id).await?;
         summary.current_model_id = model_id;
     }
+    super::grokzilla_state::record_session(
+        &root_dir,
+        &summary,
+        storage.updates_file_path(info).as_deref(),
+    )
+    .await;
 
     let (handle, rx, summary_tx, disk_full_tx) = actor_channel();
 
@@ -3036,6 +3042,12 @@ pub(crate) async fn new_with_explicit_dir(
         storage.update_current_model(info, &model_id).await?;
         summary.current_model_id = model_id;
     }
+    super::grokzilla_state::record_session(
+        &grok_home(),
+        &summary,
+        storage.updates_file_path(info).as_deref(),
+    )
+    .await;
     if let Some(next_trace_turn) = next_trace_turn
         && next_trace_turn > summary.next_trace_turn
     {
@@ -3166,6 +3178,12 @@ pub(crate) async fn load_light(
     let updates_file_path = storage.updates_file_path(&loaded_info);
     let rewind_points_file_path = storage.rewind_points_file_path(&loaded_info);
 
+    super::grokzilla_state::record_session(
+        &root_dir,
+        &persisted.summary,
+        updates_file_path.as_deref(),
+    )
+    .await;
     let persisted_info = PersistedInfo {
         summary: persisted.summary,
         chat_history: persisted.chat_history,

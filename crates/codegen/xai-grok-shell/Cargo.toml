@@ -173,6 +173,7 @@ xai-grok-plugin-marketplace = { path = "../xai-grok-plugin-marketplace" }
 xai-file-utils = { path = "../xai-file-utils" }
 xai-grok-otel = { workspace = true }
 xai-grok-session-events = { workspace = true }
+xai-grokzilla-state = { workspace = true }
 xai-grok-auth = { workspace = true, features = ["middleware"] }
 xai-grok-telemetry = { workspace = true }
 xai-grok-http = { workspace = true }
