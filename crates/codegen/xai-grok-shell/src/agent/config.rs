@@ -1470,10 +1470,14 @@ impl Config {
                 .take()
                 .map(|assignment| assignment.with_legacy_effort(legacy_compaction_effort));
             if roles.compaction.is_none()
-                && let Some(model) = self.compaction.model.clone()
+                && (self.compaction.model.is_some() || legacy_compaction_effort.is_some())
             {
                 roles.compaction = Some(RoleAssignment::Detailed {
-                    model,
+                    model: self
+                        .compaction
+                        .model
+                        .clone()
+                        .unwrap_or_else(|| "inherit".to_owned()),
                     effort: legacy_compaction_effort,
                     agent_type: None,
                 });
@@ -1488,30 +1492,36 @@ impl Config {
             roles.turn_summary = roles.turn_summary.take().map(|assignment| {
                 assignment.with_legacy_effort(self.turn_summary.reasoning_effort)
             });
-            if roles.turn_summary.is_none() {
-                roles.turn_summary =
-                    self.turn_summary
+            if roles.turn_summary.is_none()
+                && (self.turn_summary.model.is_some()
+                    || self.turn_summary.reasoning_effort.is_some())
+            {
+                roles.turn_summary = Some(RoleAssignment::Detailed {
+                    model: self
+                        .turn_summary
                         .model
                         .clone()
-                        .map(|model| RoleAssignment::Detailed {
-                            model,
-                            effort: self.turn_summary.reasoning_effort,
-                            agent_type: None,
-                        });
+                        .unwrap_or_else(|| "inherit".to_owned()),
+                    effort: self.turn_summary.reasoning_effort,
+                    agent_type: None,
+                });
             }
             roles.session_recap = roles.session_recap.take().map(|assignment| {
                 assignment.with_legacy_effort(self.session_recap.reasoning_effort)
             });
-            if roles.session_recap.is_none() {
-                roles.session_recap =
-                    self.session_recap
+            if roles.session_recap.is_none()
+                && (self.session_recap.model.is_some()
+                    || self.session_recap.reasoning_effort.is_some())
+            {
+                roles.session_recap = Some(RoleAssignment::Detailed {
+                    model: self
+                        .session_recap
                         .model
                         .clone()
-                        .map(|model| RoleAssignment::Detailed {
-                            model,
-                            effort: self.session_recap.reasoning_effort,
-                            agent_type: None,
-                        });
+                        .unwrap_or_else(|| "inherit".to_owned()),
+                    effort: self.session_recap.reasoning_effort,
+                    agent_type: None,
+                });
             }
             if roles.prompt_suggestion.is_none() {
                 roles.prompt_suggestion = self
@@ -1593,7 +1603,7 @@ impl Config {
                 .as_ref()
                 .and_then(RoleAssignment::model)
                 .unwrap_or(default_primary);
-            let models = resolve_model_list(self, None);
+            let models = resolve_model_list_for_credentials(self);
             if !models.get(requested).is_some_and(|model| {
                 model.has_own_credentials()
                     || (crate::util::is_xai_api_bearer_url(&model.info.base_url)
@@ -1657,6 +1667,21 @@ impl Config {
             },
         )?;
         resolved.credential_fallback = credential_fallback;
+        if resolved.mid_turn_input.is_none()
+            && self
+                .ui
+                .follow_up_behavior
+                .as_deref()
+                .is_some_and(|value| value.eq_ignore_ascii_case("steer"))
+        {
+            resolved.mid_turn_input = Some("steer".to_owned());
+            if resolved.behavior_override.is_none() {
+                resolved.behavior_override = Some(super::profile::BehaviorConfig {
+                    mid_turn_input: Some(xai_grok_sampling_types::MidTurnInput::Steer),
+                    ..super::profile::BehaviorConfig::default()
+                });
+            }
+        }
         if resolved.behavior.is_none() {
             resolved.session_tree = self.session_tree;
         }
@@ -1726,7 +1751,7 @@ impl Config {
         let Some(primary) = profile.roles.get(&super::profile::ModelRole::Primary) else {
             return false;
         };
-        let models = resolve_model_list(self, None);
+        let models = resolve_model_list_for_credentials(self);
         models.get(&primary.model).is_some_and(|model| {
             model.has_own_credentials()
                 || (crate::util::is_xai_api_bearer_url(&model.info.base_url)
@@ -3406,6 +3431,18 @@ pub(crate) fn resolve_model_list(
     cfg: &Config,
     prefetched: Option<IndexMap<String, ModelEntry>>,
 ) -> IndexMap<String, ModelEntry> {
+    resolve_model_list_inner(cfg, prefetched, true)
+}
+
+fn resolve_model_list_for_credentials(cfg: &Config) -> IndexMap<String, ModelEntry> {
+    resolve_model_list_inner(cfg, None, false)
+}
+
+fn resolve_model_list_inner(
+    cfg: &Config,
+    prefetched: Option<IndexMap<String, ModelEntry>>,
+    resolve_behaviors: bool,
+) -> IndexMap<String, ModelEntry> {
     let mut resolved: IndexMap<String, ModelEntry> = IndexMap::new();
     if cfg.endpoints.has_custom_endpoint() {
         tracing::info!(
@@ -3487,11 +3524,13 @@ pub(crate) fn resolve_model_list(
             explicit_menu_keys.insert(key.as_str());
         }
         let mut entry = effective.apply(key, base, &cfg.endpoints);
-        let behavior = cfg
-            .resolve_behavior_for(&entry)
-            .expect("configuration validation rejects invalid behavior selections");
-        entry.info.behavior = Some(behavior.id.clone());
-        entry.info.resolved_behavior = Some(behavior);
+        if resolve_behaviors {
+            let behavior = cfg
+                .resolve_behavior_for(&entry)
+                .expect("configuration validation rejects invalid behavior selections");
+            entry.info.behavior = Some(behavior.id.clone());
+            entry.info.resolved_behavior = Some(behavior);
+        }
         if entry.own_credential().is_none()
             && let Some(provider) = model_override
                 .model_provider
@@ -3531,7 +3570,7 @@ pub(crate) fn resolve_model_list(
         resolved.insert(key.clone(), entry);
     }
     for entry in resolved.values_mut() {
-        if entry.info.resolved_behavior.is_none() {
+        if resolve_behaviors && entry.info.resolved_behavior.is_none() {
             let behavior = cfg
                 .resolve_behavior_for(&entry)
                 .expect("configuration validation rejects invalid behavior selections");

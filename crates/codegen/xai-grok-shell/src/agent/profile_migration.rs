@@ -248,6 +248,26 @@ pub fn migrate_config_source(source: &str) -> Result<Option<(String, Vec<ConfigC
             migrate_agents(&mut doc, alias, &mut changes);
             continue;
         }
+        if alias.legacy == "ui.follow_up_behavior" {
+            let (legacy, _) = paths(alias);
+            if let Some(item) = take_path(&mut doc, &legacy) {
+                set_path(
+                    &mut doc,
+                    &["modes", "default", "permission_mode"],
+                    toml_edit::value("default"),
+                );
+                set_path(
+                    &mut doc,
+                    &["modes", "default", "behavior", "mid_turn_input"],
+                    item,
+                );
+                changes.push(ConfigChange {
+                    legacy: alias.legacy,
+                    canonical: alias.canonical,
+                });
+            }
+            continue;
+        }
         let (legacy, canonical) = paths(alias);
         if let Some(item) = take_path(&mut doc, &legacy) {
             set_path(&mut doc, &canonical, item);
@@ -353,6 +373,7 @@ planner = "agent-model"
 
 [ui]
 fork_secondary_model = "fork"
+follow_up_behavior = "steer"
 
 [goal]
 planner_model = { model = "plan", agent_type = "plan-harness" }

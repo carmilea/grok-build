@@ -10,9 +10,9 @@ expression: "options_snapshot(&mut state, 120, 30)"
 │▸ Agent & Approval                 ││  Timeline sidebar                                         off  default          │
 │▸ Privacy                          ││  Dashboard preview                                        on  default           │
 │▸ Models                           ││  Snap prompt to top on send                               on  default           │
-│▸ Session                          ││  Disable vim input mode                                   on  default           │
-│▸ Advanced                         ││  Vim scrollback navigation                                off  default          │
-│                                   ││  Theme                                                    Grok Night ›  default │
+│▸ Model roles                      ││  Disable vim input mode                                   on  default           │
+│▸ Session                          ││  Vim scrollback navigation                                off  default          │
+│▸ Advanced                         ││  Theme                                                    Grok Night ›  default │
 │                                   ││  Auto dark theme                                          Grok Night ›  default │
 │                                   ││  Auto light theme                                         Grok Day ›  default   │
 │                                   ││  Render Mermaid diagrams                                  Auto ›  default       │

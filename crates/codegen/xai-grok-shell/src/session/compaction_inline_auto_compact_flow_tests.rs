@@ -2160,7 +2160,10 @@ async fn real_session_native_unsupported_leaves_history_unchanged() {
             let (persistence_tx, _persistence_rx) = mpsc::unbounded_channel();
             let mut actor =
                 create_test_actor(50_000, 200_000, 85, gateway_tx, persistence_tx).await;
-            actor.compaction.compaction_mode = xai_chat_state::CompactionMode::Native;
+            actor
+                .compaction
+                .compaction_mode
+                .set(xai_chat_state::CompactionMode::Native);
             let actor = Arc::new(actor);
             let history = vec![
                 ConversationItem::system("sys"),
@@ -2193,7 +2196,10 @@ async fn real_session_evict_runs_without_model_and_carries_ledger_and_pending_ro
             let (persistence_tx, _persistence_rx) = mpsc::unbounded_channel();
             let mut actor =
                 create_test_actor(50_000, 200_000, 85, gateway_tx, persistence_tx).await;
-            actor.compaction.compaction_mode = xai_chat_state::CompactionMode::Evict;
+            actor
+                .compaction
+                .compaction_mode
+                .set(xai_chat_state::CompactionMode::Evict);
             let actor = Arc::new(actor);
             actor
                 .session_ledger
