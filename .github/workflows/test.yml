@@ -34,7 +34,7 @@ jobs:
           bad=0
           while IFS= read -r line; do
             case "$line" in
-              "Cindy Parkar|cynn.ayres@gmail.com"|"Cindy|38557922+carmilea@users.noreply.github.com") ;;
+              "Cindy Parker|cynn.ayres@gmail.com"|"Cindy Parkar|cynn.ayres@gmail.com"|"Cindy|38557922+carmilea@users.noreply.github.com") ;;
               *) echo "FOREIGN AUTHOR: $line"; bad=1 ;;
             esac
           done < <(git log --format='%an|%ae' "${base}..HEAD" | sort -u)
