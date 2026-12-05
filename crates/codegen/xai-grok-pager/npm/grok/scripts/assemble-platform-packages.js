@@ -83,38 +83,38 @@ async function packPlatform({ platform, arch, envVar, defaultSource, binName }) 
 async function main() {
     const targets = [
         {
-            platform: 'darwin', arch: 'arm64', binName: 'grok',
+            platform: 'darwin', arch: 'arm64', binName: 'gz',
             envVar: 'GROK_DARWIN_ARM64',
-            defaultSource: path.join(xaiRoot, 'target', 'release', 'xai-grok-pager'),
+            defaultSource: path.join(xaiRoot, 'target', 'release', 'gz'),
         },
         {
-            platform: 'darwin', arch: 'x64', binName: 'grok',
+            platform: 'darwin', arch: 'x64', binName: 'gz',
             envVar: 'GROK_DARWIN_X64',
-            defaultSource: path.join(xaiRoot, 'target', 'x86_64-apple-darwin', 'release', 'xai-grok-pager'),
+            defaultSource: path.join(xaiRoot, 'target', 'x86_64-apple-darwin', 'release', 'gz'),
         },
         {
-            platform: 'linux', arch: 'x64', binName: 'grok',
+            platform: 'linux', arch: 'x64', binName: 'gz',
             envVar: 'GROK_LINUX_X64',
             defaultSource: path.join(xaiRoot, 'target',
                 'explorer_cross_x86_64-unknown-linux-gnu',
-                'x86_64-unknown-linux-gnu', 'release', 'xai-grok-pager'),
+                'x86_64-unknown-linux-gnu', 'release', 'gz'),
         },
         {
-            platform: 'linux', arch: 'arm64', binName: 'grok',
+            platform: 'linux', arch: 'arm64', binName: 'gz',
             envVar: 'GROK_LINUX_ARM64',
             defaultSource: path.join(xaiRoot, 'target',
                 'explorer_cross_aarch64-unknown-linux-gnu',
-                'aarch64-unknown-linux-gnu', 'release', 'xai-grok-pager'),
+                'aarch64-unknown-linux-gnu', 'release', 'gz'),
         },
         {
-            platform: 'win32', arch: 'x64', binName: 'grok.exe',
+            platform: 'win32', arch: 'x64', binName: 'gz.exe',
             envVar: 'GROK_WIN32_X64',
-            defaultSource: path.join(xaiRoot, 'target', 'x86_64-pc-windows-msvc', 'release', 'xai-grok-pager.exe'),
+            defaultSource: path.join(xaiRoot, 'target', 'x86_64-pc-windows-msvc', 'release', 'gz.exe'),
         },
         {
-            platform: 'win32', arch: 'arm64', binName: 'grok.exe',
+            platform: 'win32', arch: 'arm64', binName: 'gz.exe',
             envVar: 'GROK_WIN32_ARM64',
-            defaultSource: path.join(xaiRoot, 'target', 'aarch64-pc-windows-msvc', 'release', 'xai-grok-pager.exe'),
+            defaultSource: path.join(xaiRoot, 'target', 'aarch64-pc-windows-msvc', 'release', 'gz.exe'),
         },
     ];
 

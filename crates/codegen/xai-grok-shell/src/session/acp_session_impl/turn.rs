@@ -2440,16 +2440,21 @@ impl SessionActor {
             _ => false,
         }
     }
-    async fn persist_live_usage(&self) {
-        let Some(signals) = self.signals_handle().snapshot().await else {
-            return;
+    pub(super) async fn persist_live_usage(&self) {
+        let turn_signals = self.signals_handle().snapshot().await;
+        let turn_number = if turn_signals
+            .as_ref()
+            .is_some_and(|signals| signals.turn_count > 0)
+        {
+            turn_signals.as_ref().unwrap().turn_count
+        } else {
+            u32::try_from(self.current_turn_number.get())
+                .unwrap_or(u32::MAX)
+                .max(1)
         };
-        if signals.turn_count == 0 {
-            return;
-        }
         let Ok(ledger) = self.chat_state_handle.try_get_session_usage().await else {
             tracing::warn!(
-                turn_number = signals.turn_count,
+                turn_number = turn_number,
                 "failed to snapshot session usage for persist"
             );
             return;
@@ -2459,7 +2464,7 @@ impl SessionActor {
             .notifications
             .persistence_tx
             .send(PersistenceMsg::UsageTurn {
-                turn_number: signals.turn_count,
+                turn_number,
                 live: crate::session::usage_file::UsageSummary::from_ledger(&ledger),
                 respond_to,
             })
@@ -3797,6 +3802,7 @@ impl SessionActor {
             let tool_call_responses: Vec<ToolCallResponse> = tool_calls
                 .into_iter()
                 .map(|tc| ToolCallResponse {
+                    thought_signature: None,
                     id: tc.id.as_ref().to_owned(),
                     kind: "function".to_string(),
                     function: crate::sampling::types::ToolCallFunction {
@@ -4061,6 +4067,7 @@ mod identical_tool_call_run_tests {
     #[test]
     fn step_signature_ignores_key_order_and_call_order() {
         let call = |name: &str, args: &str| xai_grok_sampling_types::conversation::ToolCall {
+            thought_signature: None,
             id: "id".into(),
             name: name.to_string(),
             arguments: args.into(),
@@ -4394,6 +4401,7 @@ mod last_sample_span_tests {
         };
         if with_tool_call && let Some(a) = response.assistant_mut() {
             a.tool_calls.push(ToolCall {
+                thought_signature: None,
                 id: "call-1".into(),
                 name: "bash".to_string(),
                 arguments: "{}".into(),

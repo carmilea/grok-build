@@ -204,6 +204,9 @@ impl ChatStateActor {
             } => {
                 self.record_model_call_usage(model_id, &usage, api_duration_ms, cost_usd_ticks);
             }
+            ChatStateCommand::RecordRejectedCallUsage { model_id, usage } => {
+                self.record_rejected_call_usage(model_id, &usage);
+            }
             ChatStateCommand::RecordSubagentUsage {
                 by_model,
                 attribute_to_prompt,
@@ -374,6 +377,9 @@ impl ChatStateActor {
             }
             ChatStateCommand::GetSamplingConfig { reply } => {
                 let _ = reply.send(self.state.sampling_config.clone());
+            }
+            ChatStateCommand::PrepareAlignedRequest { items, reply } => {
+                let _ = reply.send(self.prepare_aligned_request_items(items).0);
             }
             ChatStateCommand::ApplyTurnRequestPruning { items, reply } => {
                 let _ = reply.send(self.prune_items_for_turn_request(items));

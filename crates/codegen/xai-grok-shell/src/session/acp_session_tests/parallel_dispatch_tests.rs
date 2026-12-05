@@ -79,6 +79,7 @@ fn active_message_call_with_delivery(
         obj.insert("delivery".into(), delivery.into());
     }
     crate::sampling::types::ToolCallResponse {
+        thought_signature: None,
         id: id.to_owned(),
         kind: "function".to_owned(),
         function: crate::sampling::types::ToolCallFunction::new(
@@ -90,6 +91,7 @@ fn active_message_call_with_delivery(
 
 fn unrelated_tool_call(id: &str) -> crate::sampling::types::ToolCallResponse {
     crate::sampling::types::ToolCallResponse {
+        thought_signature: None,
         id: id.to_owned(),
         kind: "function".to_owned(),
         function: crate::sampling::types::ToolCallFunction::new(

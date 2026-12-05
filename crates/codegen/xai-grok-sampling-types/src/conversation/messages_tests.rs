@@ -341,6 +341,7 @@ fn test_tool_result_with_images_to_anthropic() {
                 id: "call_1".into(),
                 name: "read_file".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             }],
             model_id: None,
             model_fingerprint: None,

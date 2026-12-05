@@ -215,6 +215,7 @@ async fn real_exit_plan_mode_disconnect_keeps_awaiting_persisted() {
             });
 
             let call = crate::sampling::types::ToolCallResponse {
+                thought_signature: None,
                 id: "call-exit".to_string(),
                 kind: "function".to_string(),
                 function: crate::sampling::types::ToolCallFunction::new("exit_plan_mode", "{}"),
@@ -269,6 +270,7 @@ async fn real_exit_plan_mode_no_client_executes_tool() {
             }
 
             let call = crate::sampling::types::ToolCallResponse {
+                thought_signature: None,
                 id: "call-exit-headless".to_string(),
                 kind: "function".to_string(),
                 function: crate::sampling::types::ToolCallFunction::new("exit_plan_mode", "{}"),

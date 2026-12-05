@@ -37,13 +37,13 @@ The PowerShell installer automatically adds `%USERPROFILE%\.grok\bin` to your Us
 Verify the installation:
 
 ```bash
-grok --version
+gz --version
 ```
 
 Update to the latest version at any time:
 
 ```bash
-grok update
+gz update
 ```
 
 If you installed Grok Build with WinGet, update it with WinGet instead. Quit
@@ -53,23 +53,23 @@ Grok first, then run:
 winget upgrade --id xAI.GrokBuild -e
 ```
 
-On a WinGet install, `grok update` prints this command and changes nothing.
+On a WinGet install, `gz update` prints this command and changes nothing.
 The WinGet package tracks the stable channel, and new releases can take a few
 days to reach it.
 
 To fetch a repository through Grove (NFS on macOS, FUSE on Linux), enable
-`grok clone` with `[clone] enabled = true` in Grove config, `GROK_CLONE=1`,
+`gz clone` with `[clone] enabled = true` in Grove config, `GROK_CLONE=1`,
 or the enable-both convenience `GROK_GROVE=1` / `[cli] grove = true` in
 `~/.grok/config.toml`:
 
 ```bash
-grok clone <url> [dir]
+gz clone <url> [dir]
 ```
 
 The default is a depth-1 checkout of the selected branch. Pass `--full-history`
 for a complete clone. Clone enablement is independent of session / `-w` Grove
 worktrees (the convenience above turns both on; the specific knobs still win).
-the grok.com sign-in below — see [grok clone](27-grok-clone.md#authentication)
+the grok.com sign-in below — see [gz clone](27-grok-clone.md#authentication)
 and [Configuration reference](26-config-reference.md).
 
 ---
@@ -128,7 +128,7 @@ The `@` operator opens a fuzzy file picker. By default it respects `.gitignore` 
 By default, Grok asks for permission before executing shell commands or editing files. You can approve individually or toggle always-approve mode:
 
 - Press `Ctrl+O` to toggle always-approve mode
-- Use the `--yolo` flag at launch: `grok --yolo`
+- Use the `--yolo` flag at launch: `gz --yolo`
 - Type `/always-approve` in the prompt to toggle the mode
 
 ---
@@ -141,7 +141,7 @@ Every conversation is a **session**. Sessions are automatically saved to `~/.gro
 
 - Start a new session: `Ctrl+N` or `/new`
 - Resume a previous session: `/resume` in the TUI, or `--resume <ID>` from the CLI
-- Continue the most recent session: `grok -c`
+- Continue the most recent session: `gz -c`
 
 ### Scrollback
 
@@ -191,44 +191,44 @@ See [Slash Commands](04-slash-commands.md) for the complete reference.
 
 ```bash
 # Launch the interactive TUI and submit an initial prompt as the first turn
-grok "fix the failing auth test and run it"
+gz "fix the failing auth test and run it"
 
 # Initial prompt in a new git worktree. Use --worktree=<name> (with `=`) so the
-# prompt isn't swallowed as the worktree name — `grok -w "refactor module X"`
+# prompt isn't swallowed as the worktree name — `gz -w "refactor module X"`
 # would treat "refactor module X" as the worktree label, not the prompt.
-grok --worktree=feat "refactor module X"
+gz --worktree=feat "refactor module X"
 
 # Base the worktree on a specific branch (e.g. main) instead of the current HEAD:
-grok -w --ref main "implement feature from main"
+gz -w --ref main "implement feature from main"
 
 
 # Start in a specific project directory
-grok --cwd ~/projects/my-app
+gz --cwd ~/projects/my-app
 
 # Add project-specific rules
-grok --rules "Always use TypeScript. Prefer functional components."
+gz --rules "Always use TypeScript. Prefer functional components."
 
 # Auto-approve all tool executions
-grok --yolo
+gz --yolo
 
 # Use a specific model
-grok -m grok-4.6
+gz -m grok-4.6
 
 # Resume a previous session
-grok --resume <session-id>
+gz --resume <session-id>
 
 # Continue the most recent session
-grok -c
+gz -c
 
 # Experimental scrollback-native render mode. Sticky: plain `grok` reopens in
 # the mode last chosen via --minimal/--fullscreen (or /minimal//fullscreen).
-grok --minimal
+gz --minimal
 
 # Back to the standard fullscreen TUI (and make it sticky again)
-grok --fullscreen
+gz --fullscreen
 
 # Headless mode (for scripts)
-grok -p "Explain this codebase"
+gz -p "Explain this codebase"
 ```
 
 ---
@@ -238,7 +238,7 @@ grok -p "Explain this codebase"
 Run Grok non-interactively for scripting, CI/CD, and automation:
 
 ```bash
-grok -p "Your prompt here"
+gz -p "Your prompt here"
 ```
 
 Output formats:
@@ -252,7 +252,7 @@ Output formats:
 Example CI/CD usage:
 
 ```bash
-grok -p "Review changes for bugs" --output-format json --yolo | jq -r '.text'
+gz -p "Review changes for bugs" --output-format json --yolo | jq -r '.text'
 ```
 
 ---

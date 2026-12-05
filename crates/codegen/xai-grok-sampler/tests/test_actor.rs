@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::http::StatusCode;
+use axum::response::IntoResponse;
 use axum::response::sse::{Event, Sse};
 use axum::routing::post;
 use futures_util::stream::{self, StreamExt};
@@ -124,6 +125,276 @@ fn text_chunk_event(content: &str, finish: bool) -> Event {
         }]
     });
     Event::default().data(chunk.to_string())
+}
+
+fn reasoning_only_or_text_events(reasoning_only: bool) -> Vec<Event> {
+    let mut events = vec![
+        Event::default().data(
+            json!({
+                "id": "chatcmpl-empty", "object": "chat.completion.chunk", "created": 0,
+                "model": "kimi-k3.1-pro", "choices": [{
+                    "index": 0,
+                    "delta": {"role": "assistant", "reasoning_content": "private reasoning"},
+                    "finish_reason": "stop"
+                }],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120,
+                    "completion_tokens_details": {"reasoning_tokens": 20}}
+            })
+            .to_string(),
+        ),
+    ];
+    if !reasoning_only {
+        events = vec![text_chunk_event("visible answer", true)];
+    }
+    events.push(Event::default().data("[DONE]"));
+    events
+}
+
+async fn spawn_empty_retry_server(
+    succeed: bool,
+) -> (
+    MockServer,
+    Arc<AtomicU32>,
+    Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+) {
+    let calls = Arc::new(AtomicU32::new(0));
+    let bodies = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let calls_route = calls.clone();
+    let bodies_route = bodies.clone();
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(move |body: axum::body::Bytes| {
+            let calls = calls_route.clone();
+            let bodies = bodies_route.clone();
+            async move {
+                bodies
+                    .lock()
+                    .unwrap()
+                    .push(serde_json::from_slice(&body).unwrap());
+                let attempt = calls.fetch_add(1, Ordering::SeqCst) + 1;
+                let reasoning_only = !succeed || attempt == 1;
+                Sse::new(stream::iter(
+                    reasoning_only_or_text_events(reasoning_only)
+                        .into_iter()
+                        .map(Ok::<_, std::convert::Infallible>),
+                ))
+            }
+        }),
+    );
+    (MockServer::spawn(app).await, calls, bodies)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reasoning_only_gets_one_request_only_completion_reminder() {
+    let (server, calls, bodies) = spawn_empty_retry_server(true).await;
+    let (event_tx, _event_rx) = mpsc::unbounded_channel();
+    let mut config = test_config(server.base_url(), "kimi-k3.1-pro");
+    config.max_retries = Some(15);
+    let handle = SamplerActor::spawn(
+        config,
+        RetryPolicy {
+            retry_only_before_output: true,
+            ..Default::default()
+        },
+        event_tx,
+    );
+    let (response, metrics) = handle
+        .submit_and_collect(RequestId::from("reasoning-retry"), user_request("hi"))
+        .await
+        .unwrap();
+    assert_eq!(response.assistant_text(), "visible answer");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(metrics.attempts, 2);
+    let bodies = bodies.lock().unwrap();
+    let first = bodies.first().unwrap().to_string();
+    let second = bodies.get(1).unwrap().to_string();
+    assert!(!first.contains("visible final answer"));
+    assert!(second.contains("visible final answer"));
+    server.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn empty_response_stops_after_two_attempts_and_zero_disables_retry() {
+    let (server, calls, _) = spawn_empty_retry_server(false).await;
+    let (event_tx, _event_rx) = mpsc::unbounded_channel();
+    let mut config = test_config(server.base_url(), "kimi-k3.1-pro");
+    config.max_retries = Some(15);
+    let handle = SamplerActor::spawn(config, RetryPolicy::default(), event_tx);
+    let result = handle
+        .submit_and_collect(RequestId::from("empty-retry"), user_request("hi"))
+        .await;
+    assert!(result.is_err());
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    server.shutdown();
+
+    let (server, calls, _) = spawn_empty_retry_server(false).await;
+    let (event_tx, _event_rx) = mpsc::unbounded_channel();
+    let mut config = test_config(server.base_url(), "kimi-k3.1-pro");
+    config.max_retries = Some(0);
+    let handle = SamplerActor::spawn(config, RetryPolicy::default(), event_tx);
+    let result = handle
+        .submit_and_collect(RequestId::from("empty-disabled"), user_request("hi"))
+        .await;
+    assert!(result.is_err());
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    server.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejected_empty_attempts_report_provider_usage() {
+    let (server, calls, _) = spawn_empty_retry_server(false).await;
+    let (event_tx, mut event_rx) = mpsc::unbounded_channel();
+    let mut config = test_config(server.base_url(), "kimi-k3.1-pro");
+    config.max_retries = Some(1); // one attempt keeps this accounting test fast
+    let handle = SamplerActor::spawn(config, RetryPolicy::default(), event_tx);
+    let result = handle
+        .submit_and_collect(RequestId::from("empty-usage"), user_request("hi"))
+        .await;
+    assert!(result.is_err());
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let mut rejected_usage = Vec::new();
+    while let Ok(event) = event_rx.try_recv() {
+        if let SamplingEvent::ResponseUsage {
+            accepted: false,
+            usage,
+            rejection: Some(SamplingErrorKind::EmptyResponse),
+            ..
+        } = event
+        {
+            rejected_usage.push(usage.unwrap());
+        }
+    }
+    assert_eq!(rejected_usage.len(), 1);
+    assert_eq!(rejected_usage[0].prompt_tokens, 100);
+    assert_eq!(rejected_usage[0].reasoning_tokens, 20);
+    server.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn transport_empty_and_success_use_independent_budgets() {
+    let calls = Arc::new(AtomicU32::new(0));
+    let route_calls = calls.clone();
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(move || {
+            let calls = route_calls.clone();
+            async move {
+                let attempt = calls.fetch_add(1, Ordering::SeqCst) + 1;
+                if attempt == 1 {
+                    return (StatusCode::INTERNAL_SERVER_ERROR, "temporary").into_response();
+                }
+                Sse::new(stream::iter(
+                    reasoning_only_or_text_events(attempt == 2)
+                        .into_iter()
+                        .map(Ok::<_, std::convert::Infallible>),
+                ))
+                .into_response()
+            }
+        }),
+    );
+    let server = MockServer::spawn(app).await;
+    let (event_tx, _event_rx) = mpsc::unbounded_channel();
+    let mut config = test_config(server.base_url(), "kimi-k3");
+    config.max_retries = Some(15);
+    let handle = SamplerActor::spawn(config, RetryPolicy::default(), event_tx);
+    let (response, metrics) = handle
+        .submit_and_collect(RequestId::from("mixed-retries"), user_request("hi"))
+        .await
+        .unwrap();
+    assert_eq!(response.assistant_text(), "visible answer");
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert_eq!(metrics.attempts, 3);
+    server.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn neon_reasoning_and_tool_call_survive_streaming_replay() {
+    let mut script = sse::chat_completions_reasoning_then_tool_call_events(
+        "inspect the project",
+        "call-neon",
+        "read_file",
+        "{\"path\":\"src/lib.rs\"}",
+        "gemini-4-neon",
+    );
+    for event in &mut script {
+        if let Ok(mut json) = serde_json::from_str::<serde_json::Value>(&event.data)
+            && let Some(call) = json.pointer_mut("/choices/0/delta/tool_calls/0")
+        {
+            call["thoughtSignature"] = json!("neon-signature");
+            event.data = json.to_string();
+        }
+    }
+    let app = Router::new().route(
+        "/v1/chat/completions",
+        post(move || {
+            let script = script.clone();
+            async move {
+                Sse::new(stream::iter(
+                    sse_events_to_axum(script)
+                        .into_iter()
+                        .map(Ok::<_, std::convert::Infallible>),
+                ))
+            }
+        }),
+    );
+    let server = MockServer::spawn(app).await;
+    let (event_tx, _event_rx) = mpsc::unbounded_channel();
+    let handle = SamplerActor::spawn(
+        test_config(server.base_url(), "gemini-4-neon"),
+        RetryPolicy::default(),
+        event_tx,
+    );
+    let (response, _) = handle
+        .submit_and_collect(RequestId::from("neon-replay"), user_request("inspect"))
+        .await
+        .unwrap();
+    assert_eq!(response.reasoning_items().count(), 1);
+    assert_eq!(response.tool_calls().len(), 1);
+    assert_eq!(
+        response
+            .tool_calls()
+            .first()
+            .unwrap()
+            .thought_signature
+            .as_deref(),
+        Some("neon-signature")
+    );
+    let replay = xai_grok_sampling_types::ChatCompletionRequest::from(ConversationRequest {
+        items: response.items,
+        model: Some("gemini-4-neon".into()),
+        ..Default::default()
+    });
+    let assistant = replay
+        .messages
+        .iter()
+        .find(|message| matches!(message.role, xai_grok_sampling_types::Role::Assistant))
+        .unwrap();
+    assert_eq!(
+        assistant.reasoning_content.as_deref(),
+        Some("inspect the project ")
+    );
+    assert_eq!(assistant.tool_calls.len(), 1);
+    assert_eq!(
+        assistant
+            .tool_calls
+            .first()
+            .unwrap()
+            .thought_signature
+            .as_deref(),
+        Some("neon-signature")
+    );
+    let assistant_json = serde_json::to_value(assistant).unwrap();
+    assert_eq!(
+        assistant_json
+            .pointer("/tool_calls/0/thoughtSignature")
+            .and_then(|v| v.as_str()),
+        Some("neon-signature")
+    );
+    assert_eq!(
+        assistant.tool_calls.first().unwrap().function.arguments,
+        "{\"path\":\"src/lib.rs\"}"
+    );
+    server.shutdown();
 }
 
 // ---------------------------------------------------------------------------

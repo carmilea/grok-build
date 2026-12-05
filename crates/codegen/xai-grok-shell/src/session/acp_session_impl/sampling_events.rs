@@ -325,6 +325,50 @@ impl SessionActor {
                         .merge_all_triggers(&triggers);
                 }
             }
+            SamplingEvent::ResponseUsage {
+                usage,
+                accepted,
+                rejection,
+                ..
+            } => {
+                let sampling = self.chat_state_handle.get_sampling_config().await;
+                let model = sampling
+                    .as_ref()
+                    .map(|c| c.model.as_str())
+                    .unwrap_or("unknown");
+                let backend = sampling.as_ref().map(|c| format!("{:?}", c.api_backend));
+                let usage_available = usage.is_some();
+                if let Some(usage) = usage.as_ref() {
+                    tracing::info!(
+                        accepted,
+                        rejection = rejection.map(|kind| kind.as_ref().to_owned()),
+                        model,
+                        backend,
+                        prompt_tokens = usage.prompt_tokens,
+                        uncached_prompt_tokens = usage
+                            .prompt_tokens
+                            .saturating_sub(usage.cached_prompt_tokens)
+                            .saturating_sub(usage.cache_creation_prompt_tokens),
+                        cached_prompt_tokens = usage.cached_prompt_tokens,
+                        cache_creation_prompt_tokens = usage.cache_creation_prompt_tokens,
+                        completion_tokens = usage.completion_tokens,
+                        reasoning_tokens = usage.reasoning_tokens,
+                        "provider response usage"
+                    );
+                }
+                if !accepted {
+                    if let Some(usage) = usage {
+                        self.chat_state_handle
+                            .record_rejected_call_usage(None, usage);
+                    } else {
+                        self.chat_state_handle
+                            .mark_usage_incomplete_nowait(true, true);
+                    }
+                }
+                if !usage_available {
+                    tracing::warn!(accepted, "provider response omitted usage");
+                }
+            }
             SamplingEvent::Completed {
                 request_id,
                 response,

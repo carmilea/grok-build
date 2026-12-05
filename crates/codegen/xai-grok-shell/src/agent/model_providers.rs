@@ -4,7 +4,7 @@ use indexmap::IndexMap;
 
 use super::config::{ConfigModelOverride, EnvKeys};
 use super::config_model_override_parse::{ConfigWarning, ConfigWarningKind};
-use crate::sampling::ApiBackend;
+use crate::sampling::{ApiBackend, PromptCacheTtl, ReasoningEffort};
 
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 #[serde(default)]
@@ -25,6 +25,9 @@ pub struct ModelProviderConfig {
     pub context_windows: Option<Vec<NonZeroU64>>,
     /// Request-body cap of this endpoint; inherited by models that set none of their own.
     pub max_request_bytes: Option<NonZeroU64>,
+    pub prompt_cache_key: Option<bool>,
+    pub prompt_cache_ttl: Option<PromptCacheTtl>,
+    pub reasoning_effort: Option<ReasoningEffort>,
 }
 
 pub(crate) fn model_provider_auth_name(provider_id: &str) -> String {
@@ -191,6 +194,9 @@ impl ConfigModelOverride {
             context_window,
             context_windows,
             max_request_bytes,
+            prompt_cache_key,
+            prompt_cache_ttl,
+            reasoning_effort,
         } = provider;
 
         let mut merged = self.clone();
@@ -199,6 +205,9 @@ impl ConfigModelOverride {
         merged.api_base_url = merged.api_base_url.or_else(|| api_base_url.clone());
         merged.api_backend = merged.api_backend.or_else(|| api_backend.clone());
         merged.max_request_bytes = merged.max_request_bytes.or(*max_request_bytes);
+        merged.prompt_cache_key = merged.prompt_cache_key.or(*prompt_cache_key);
+        merged.prompt_cache_ttl = merged.prompt_cache_ttl.or(*prompt_cache_ttl);
+        merged.reasoning_effort = merged.reasoning_effort.or(*reasoning_effort);
         // Inherited wholesale only when the model sets none of its own.
         if merged.context_window.is_none() && merged.context_windows.is_none() {
             merged.context_window = *context_window;
@@ -244,6 +253,232 @@ mod tests {
     use crate::agent::config::{
         Config, resolve_credentials, resolve_model_list, sampling_config_for_model,
     };
+    #[test]
+    fn provider_cache_and_effort_policy_reaches_sampling_config() {
+        let raw_config: toml::Value = toml::from_str(
+            r#"
+            [model_providers.kimi]
+            base_url = "https://gateway.example/v1"
+            prompt_cache_key = true
+            prompt_cache_ttl = "1h"
+            reasoning_effort = "high"
+
+            [model.kimi-via-gateway]
+            model = "kimi-k3.1-pro"
+            model_provider = "kimi"
+            context_window = 262144
+            "#,
+        )
+        .unwrap();
+        let cfg = Config::new_from_toml_cfg(&raw_config).unwrap();
+        let resolved = resolve_model_list(&cfg, None);
+        let model = resolved.get("kimi-via-gateway").unwrap();
+        let sampling = sampling_config_for_model(
+            model,
+            resolve_credentials(model, None),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert!(sampling.prompt_cache.enabled);
+        assert_eq!(
+            sampling.prompt_cache.ttl,
+            Some(crate::sampling::PromptCacheTtl::OneHour)
+        );
+        assert_eq!(
+            sampling.reasoning_effort,
+            Some(crate::sampling::ReasoningEffort::High)
+        );
+    }
+
+    #[test]
+    fn direct_kimi_defaults_and_model_overrides_are_distinct() {
+        let raw_config: toml::Value = toml::from_str(
+            r#"
+            [model.kimi-default]
+            model = "kimi-k3.1-pro"
+            base_url = "https://api.moonshot.ai/v1"
+
+            [model.kimi-override]
+            model = "kimi-k3"
+            base_url = "https://api.moonshot.cn/v1"
+            reasoning_effort = "max"
+            prompt_cache_key = false
+            prompt_cache_ttl = "default"
+
+            [model.kimi-disabled-cache]
+            model = "kimi-k3"
+            base_url = "https://api.moonshot.ai/v1"
+            prompt_cache_key = false
+            prompt_cache_ttl = "1h"
+
+            [model.unknown-chat]
+            model = "other"
+            base_url = "https://gateway.example/v1"
+            "#,
+        )
+        .unwrap();
+        let cfg = Config::new_from_toml_cfg(&raw_config).unwrap();
+        let resolved = resolve_model_list(&cfg, None);
+        let policy = |name| {
+            let model = resolved.get(name).unwrap();
+            sampling_config_for_model(
+                model,
+                resolve_credentials(model, None),
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        let default = policy("kimi-default");
+        assert!(default.prompt_cache.enabled);
+        assert_eq!(
+            default.reasoning_effort,
+            Some(crate::sampling::ReasoningEffort::Low)
+        );
+        let overridden = policy("kimi-override");
+        assert!(!overridden.prompt_cache.enabled);
+        assert_eq!(overridden.prompt_cache.ttl, None);
+        assert_eq!(
+            overridden.reasoning_effort,
+            Some(crate::sampling::ReasoningEffort::Max)
+        );
+        let disabled = policy("kimi-disabled-cache");
+        assert!(!disabled.prompt_cache.enabled);
+        assert_eq!(disabled.prompt_cache.ttl, None);
+        assert!(!policy("unknown-chat").prompt_cache.enabled);
+    }
+
+    #[test]
+    fn neon_openai_profile_has_safe_model_limits_and_parameters() {
+        let raw_config: toml::Value = toml::from_str(
+            r#"
+            [model.neon]
+            model = "gemini-4-neon"
+            base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+            env_key = "GEMINI_API_KEY"
+            "#,
+        )
+        .unwrap();
+        let cfg = Config::new_from_toml_cfg(&raw_config).unwrap();
+        let resolved = resolve_model_list(&cfg, None);
+        let model = resolved.get("neon").unwrap();
+        let sampling = sampling_config_for_model(
+            model,
+            resolve_credentials(model, None),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(sampling.context_window, 1_048_576);
+        assert_eq!(sampling.max_completion_tokens, Some(65_536));
+        assert_eq!(sampling.temperature, None);
+        assert_eq!(sampling.top_p, None);
+        assert!(model.info.supports_reasoning_effort);
+        assert!(!sampling.prompt_cache.enabled);
+    }
+
+    #[test]
+    fn kimi_automatic_policy_uses_the_actual_api_key_route() {
+        let raw_config: toml::Value = toml::from_str(
+            r#"
+            [model.direct-api]
+            model = "kimi-k3"
+            base_url = "https://gateway.example/v1"
+            api_base_url = "https://api.moonshot.ai/v1"
+            api_key = "moonshot-key"
+
+            [model.gateway-api]
+            model = "kimi-k3"
+            base_url = "https://api.moonshot.ai/v1"
+            api_base_url = "https://gateway.example/v1"
+            api_key = "gateway-key"
+            "#,
+        )
+        .unwrap();
+        let cfg = Config::new_from_toml_cfg(&raw_config).unwrap();
+        let resolved = resolve_model_list(&cfg, None);
+        let direct = resolved.get("direct-api").unwrap();
+        let direct_sampling = sampling_config_for_model(
+            direct,
+            resolve_credentials(direct, None),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert!(direct_sampling.prompt_cache.enabled);
+        assert_eq!(
+            direct_sampling.reasoning_effort,
+            Some(crate::sampling::ReasoningEffort::Low)
+        );
+        let gateway = resolved.get("gateway-api").unwrap();
+        let gateway_sampling = sampling_config_for_model(
+            gateway,
+            resolve_credentials(gateway, None),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert!(!gateway_sampling.prompt_cache.enabled);
+        assert_eq!(gateway_sampling.reasoning_effort, None);
+    }
+
+    #[test]
+    fn neon_omits_sampling_parameters_after_global_and_explicit_layers() {
+        let raw_config: toml::Value = toml::from_str(
+            r#"
+            [models]
+            temperature = 0.8
+            top_p = 0.9
+
+            [model.neon-custom]
+            model = "gemini-4-neon"
+            base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
+            env_key = "GEMINI_API_KEY"
+            temperature = 0.2
+            "#,
+        )
+        .unwrap();
+        let cfg = Config::new_from_toml_cfg(&raw_config).unwrap();
+        let resolved = resolve_model_list(&cfg, None);
+        let model = resolved.get("neon-custom").unwrap();
+        let sampling = sampling_config_for_model(
+            model,
+            resolve_credentials(model, None),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(sampling.temperature, None);
+        assert_eq!(sampling.top_p, None);
+    }
+
+    #[test]
+    fn neon_is_available_in_the_builtin_catalog() {
+        let cfg = Config::new_from_toml_cfg(&toml::Value::Table(Default::default())).unwrap();
+        let resolved = resolve_model_list(&cfg, None);
+        let neon = resolved
+            .get("gemini-4-neon")
+            .expect("built-in Neon profile");
+        assert_eq!(neon.info.model, "gemini-4-neon");
+        assert_eq!(
+            neon.info.base_url,
+            "https://generativelanguage.googleapis.com/v1beta/openai"
+        );
+        assert_eq!(neon.info.context_window.get(), 1_048_576);
+        assert_eq!(neon.info.max_completion_tokens, Some(65_536));
+        assert_eq!(
+            neon.env_key.as_ref().and_then(|key| key.primary()),
+            Some("GEMINI_API_KEY")
+        );
+    }
+
     #[test]
     fn model_inherits_provider_connection_defaults() {
         let raw_config: toml::Value = toml::from_str(

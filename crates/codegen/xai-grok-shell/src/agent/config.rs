@@ -17,8 +17,8 @@ use xai_grok_login::{AuthManager, GrokComConfig};
 use xai_grok_sampler::{AuthScheme, SamplerConfig};
 use xai_grok_sampling_types::{
     CONTEXT_WINDOWS_META_KEY, CompactionAtTokens, CompactionsRemaining, MODEL_NOTICE_META_KEY,
-    ModelNotice, REASONING_EFFORT_META_KEY, REASONING_EFFORTS_META_KEY, ReasoningEffort,
-    ReasoningEffortOption, ReasoningSummary, context_windows_meta_value,
+    ModelNotice, PromptCacheTtl, REASONING_EFFORT_META_KEY, REASONING_EFFORTS_META_KEY,
+    ReasoningEffort, ReasoningEffortOption, ReasoningSummary, context_windows_meta_value,
     reasoning_effort_meta_value, reasoning_efforts_meta_value,
 };
 use xai_grok_tools::types::compat::{CompatConfig, CompatConfigToml};
@@ -3206,6 +3206,8 @@ struct DefaultModelJson {
     id: Option<String>,
     model: String,
     model_family: Option<String>,
+    base_url: Option<String>,
+    env_key: Option<EnvKeys>,
     name: Option<String>,
     description: Option<String>,
     context_window: Option<NonZeroU64>,
@@ -3223,6 +3225,7 @@ struct DefaultModelJson {
     supports_reasoning_effort: bool,
     #[serde(default)]
     reasoning_efforts: Vec<ReasoningEffortOption>,
+    reasoning_effort_server_default: bool,
     #[serde(default)]
     variants: Vec<ModelVariant>,
     /// When false, only OAuth users see this in the picker.
@@ -3274,12 +3277,20 @@ fn default_models(endpoints: &EndpointsConfig) -> IndexMap<String, ModelEntryCon
                     Vec::new(),
                 )
             });
+            let custom_base_url = m
+                .base_url
+                .clone()
+                .filter(|url| !crate::util::is_xai_api_url(url));
             let config = ModelEntryConfig {
                 id: m.id,
                 model: m.model,
                 model_family: m.model_family,
-                base_url: endpoints.resolve_inference_base_url(),
-                api_base_url: Some(endpoints.xai_api_base_url.clone()),
+                base_url: custom_base_url
+                    .clone()
+                    .unwrap_or_else(|| endpoints.resolve_inference_base_url()),
+                api_base_url: custom_base_url
+                    .is_none()
+                    .then(|| endpoints.xai_api_base_url.clone()),
                 name: m.name,
                 description: m.description,
                 notice: m.notice.and_then(ModelNotice::normalized),
@@ -3299,15 +3310,18 @@ fn default_models(endpoints: &EndpointsConfig) -> IndexMap<String, ModelEntryCon
                 rate_limit_retry_threshold: None,
                 subagent_rate_limit_max_attempts: None,
                 api_key: None,
-                env_key: None,
+                env_key: m.env_key,
                 extra_headers: IndexMap::new(),
                 use_concise: false,
                 hidden: m.hidden,
                 supported_in_api: m.supported_in_api,
                 reasoning_effort: m.reasoning_effort,
+                prompt_cache_key: None,
+                prompt_cache_ttl: None,
+                automatic_kimi_defaults: false,
                 supports_reasoning_effort: m.supports_reasoning_effort,
                 reasoning_efforts: m.reasoning_efforts,
-                reasoning_effort_server_default: false,
+                reasoning_effort_server_default: m.reasoning_effort_server_default,
                 variants: m.variants,
                 supports_backend_search: m.supports_backend_search,
                 compactions_remaining: m.compactions_remaining,
@@ -3365,6 +3379,10 @@ pub struct ModelEntryConfig {
     pub auth_scheme: Option<AuthScheme>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<ReasoningEffort>,
+    pub prompt_cache_key: Option<bool>,
+    pub prompt_cache_ttl: Option<PromptCacheTtl>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub automatic_kimi_defaults: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub supports_reasoning_effort: bool,
     /// Per-model reasoning-effort menu (source of truth).
@@ -3475,6 +3493,9 @@ impl Default for ModelEntryConfig {
             api_backend: ApiBackend::default(),
             auth_scheme: None,
             reasoning_effort: None,
+            prompt_cache_key: None,
+            prompt_cache_ttl: None,
+            automatic_kimi_defaults: false,
             supports_reasoning_effort: false,
             reasoning_efforts: Vec::new(),
             reasoning_effort_server_default: false,
@@ -3562,6 +3583,8 @@ pub struct ConfigModelOverride {
     pub hidden: Option<bool>,
     pub supported_in_api: Option<bool>,
     pub reasoning_effort: Option<ReasoningEffort>,
+    pub prompt_cache_key: Option<bool>,
+    pub prompt_cache_ttl: Option<PromptCacheTtl>,
     pub supports_reasoning_effort: Option<bool>,
     pub reasoning_efforts: Vec<ReasoningEffortOption>,
     pub supports_backend_search: Option<bool>,
@@ -3671,6 +3694,12 @@ impl ConfigModelOverride {
         if self.reasoning_effort.is_some() {
             entry.info.reasoning_effort = self.reasoning_effort;
         }
+        if self.prompt_cache_key.is_some() {
+            entry.info.prompt_cache_key = self.prompt_cache_key;
+        }
+        if self.prompt_cache_ttl.is_some() {
+            entry.info.prompt_cache_ttl = self.prompt_cache_ttl;
+        }
         if let Some(v) = self.supports_reasoning_effort {
             entry.info.supports_reasoning_effort = v;
         } else if !entry.info.supports_reasoning_effort
@@ -3717,7 +3746,80 @@ impl ConfigModelOverride {
         {
             entry.info.supported_in_api = true;
         }
+        apply_direct_provider_defaults(&mut entry, self);
         entry
+    }
+}
+
+fn effort_menu(values: &[ReasoningEffort]) -> Vec<ReasoningEffortOption> {
+    values
+        .iter()
+        .map(|value| ReasoningEffortOption {
+            id: value.as_ref().to_owned(),
+            value: *value,
+            label: value.as_ref().to_owned(),
+            description: None,
+            default: false,
+        })
+        .collect()
+}
+
+fn is_neon_openai(base_url: &str, model: &str) -> bool {
+    model.eq_ignore_ascii_case("gemini-4-neon")
+        && reqwest::Url::parse(base_url).ok().is_some_and(|url| {
+            url.host_str()
+                .is_some_and(|host| host.eq_ignore_ascii_case("generativelanguage.googleapis.com"))
+                && url.path().trim_end_matches('/').ends_with("/v1beta/openai")
+        })
+}
+
+fn apply_direct_provider_defaults(entry: &mut ModelEntry, configured: &ConfigModelOverride) {
+    let policy_url = entry
+        .api_base_url
+        .as_deref()
+        .unwrap_or(&entry.info.base_url);
+    if let Some(policy) = xai_grok_sampling_types::direct_kimi_policy(policy_url, &entry.info.model)
+    {
+        entry.info.automatic_kimi_defaults = configured.reasoning_effort.is_none();
+        if configured.prompt_cache_key.is_none() {
+            entry.info.prompt_cache_key = Some(policy.prompt_cache.enabled);
+        }
+        if configured.reasoning_effort.is_none() && entry.info.reasoning_effort.is_none() {
+            entry.info.reasoning_effort = policy.reasoning_effort;
+        }
+        entry.info.supports_reasoning_effort = true;
+        if entry.info.reasoning_efforts.is_empty() {
+            entry.info.reasoning_efforts = effort_menu(&[
+                ReasoningEffort::Low,
+                ReasoningEffort::High,
+                ReasoningEffort::Max,
+            ]);
+        }
+    }
+
+    if is_neon_openai(policy_url, &entry.info.model) {
+        if configured.context_window.is_none() && configured.context_windows.is_none() {
+            entry.info.context_window = NonZeroU64::new(1_048_576).unwrap();
+        }
+        if configured.max_completion_tokens.is_none() {
+            entry.info.max_completion_tokens = Some(65_536);
+        }
+        if configured.temperature.is_none() {
+            entry.info.temperature = None;
+        }
+        if configured.top_p.is_none() {
+            entry.info.top_p = None;
+        }
+        entry.info.supports_reasoning_effort = true;
+        if entry.info.reasoning_efforts.is_empty() {
+            entry.info.reasoning_efforts = effort_menu(&[
+                ReasoningEffort::Low,
+                ReasoningEffort::Medium,
+                ReasoningEffort::High,
+                ReasoningEffort::Xhigh,
+            ]);
+            entry.info.reasoning_effort_server_default = true;
+        }
     }
 }
 /// Shared model metadata: the common fields across all model sources.
@@ -3785,6 +3887,11 @@ pub struct ModelInfo {
     #[serde(default = "default_true")]
     pub supported_in_api: bool,
     pub reasoning_effort: Option<ReasoningEffort>,
+    pub prompt_cache_key: Option<bool>,
+    pub prompt_cache_ttl: Option<PromptCacheTtl>,
+    /// Distinguishes direct-Kimi defaults from explicit provider/model policy.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub automatic_kimi_defaults: bool,
     /// When true, the UI shows effort controls for this model.
     pub supports_reasoning_effort: bool,
     /// Per-model reasoning-effort menu (source of truth); legacy fields derived from it.
@@ -3855,6 +3962,9 @@ impl ModelInfo {
             hidden: false,
             supported_in_api: true,
             reasoning_effort: None,
+            prompt_cache_key: None,
+            prompt_cache_ttl: None,
+            automatic_kimi_defaults: false,
             supports_reasoning_effort: false,
             reasoning_efforts: Vec::new(),
             reasoning_effort_server_default: false,
@@ -3900,6 +4010,9 @@ impl ModelInfo {
             hidden: entry.hidden,
             supported_in_api: entry.supported_in_api,
             reasoning_effort: entry.reasoning_effort,
+            prompt_cache_key: entry.prompt_cache_key,
+            prompt_cache_ttl: entry.prompt_cache_ttl,
+            automatic_kimi_defaults: entry.automatic_kimi_defaults,
             supports_reasoning_effort: entry.supports_reasoning_effort,
             reasoning_efforts: entry.reasoning_efforts.clone(),
             reasoning_effort_server_default: entry.reasoning_effort_server_default,
@@ -4358,14 +4471,20 @@ pub(crate) fn resolve_credentials(
     let (api_key, base_url, auth_type) = if let Some(key) = model.own_credential() {
         (
             Some(key),
-            info.base_url.clone(),
+            model
+                .api_base_url
+                .clone()
+                .unwrap_or_else(|| info.base_url.clone()),
             xai_chat_state::AuthType::ApiKey,
         )
     } else if let Some(provider) = model.auth_provider.as_ref() {
         debug_assert!(model.effective_auth_provider().is_some());
         (
             provider.cached_token(),
-            info.base_url.clone(),
+            model
+                .api_base_url
+                .clone()
+                .unwrap_or_else(|| info.base_url.clone()),
             xai_chat_state::AuthType::ApiKey,
         )
     } else if let Some(key) = session_key
@@ -4613,6 +4732,9 @@ pub(crate) fn resolve_aux_model_sampling_config(
                 hidden: true,
                 supported_in_api: true,
                 reasoning_effort: None,
+                prompt_cache_key: None,
+                prompt_cache_ttl: None,
+                automatic_kimi_defaults: false,
                 supports_reasoning_effort: false,
                 reasoning_efforts: Vec::new(),
                 reasoning_effort_server_default: false,
@@ -4803,8 +4925,9 @@ pub(crate) fn sampling_config_for_model(
     let info = model.info();
     let model_name = info.model.clone();
     let max_completion_tokens = info.max_completion_tokens;
-    let temperature = info.temperature;
-    let top_p = info.top_p;
+    let neon = is_neon_openai(&credentials.base_url, &info.model);
+    let temperature = if neon { None } else { info.temperature };
+    let top_p = if neon { None } else { info.top_p };
     let mut extra_headers = info.extra_headers.clone();
     inject_url_derived_headers(
         &mut extra_headers,
@@ -4819,6 +4942,25 @@ pub(crate) fn sampling_config_for_model(
     );
     let request_compression =
         crate::util::config::request_compression_for_url(&credentials.base_url);
+    let stale_kimi_defaults = info.automatic_kimi_defaults
+        && xai_grok_sampling_types::direct_kimi_policy(&credentials.base_url, &info.model)
+            .is_none();
+    let resolved_reasoning_effort = if stale_kimi_defaults {
+        None
+    } else {
+        info.reasoning_effort
+    };
+    let prompt_cache_enabled = !stale_kimi_defaults
+        && info.prompt_cache_key.unwrap_or_else(|| {
+            info.prompt_cache_ttl
+                .is_some_and(|ttl| ttl != PromptCacheTtl::ServerDefault)
+        });
+    let prompt_cache_ttl = if prompt_cache_enabled {
+        info.prompt_cache_ttl
+            .filter(|ttl| *ttl != PromptCacheTtl::ServerDefault)
+    } else {
+        None
+    };
     SamplerConfig {
         api_key: credentials.api_key,
         model: model_name,
@@ -4840,7 +4982,11 @@ pub(crate) fn sampling_config_for_model(
                 .unwrap_or_else(|| info.api_backend.default_max_request_bytes()),
         ),
         client_version,
-        reasoning_effort: info.reasoning_effort,
+        reasoning_effort: resolved_reasoning_effort,
+        prompt_cache: xai_grok_sampling_types::PromptCachePolicy {
+            enabled: prompt_cache_enabled,
+            ttl: prompt_cache_ttl,
+        },
         reasoning_summary: info.reasoning_summary,
         force_http1: false,
         max_retries: info.max_retries,
@@ -4922,6 +5068,9 @@ fn resolve_hidden_default_web_search_sampling_config(
             user_selectable: false,
             supported_in_api: true,
             reasoning_effort: None,
+            prompt_cache_key: None,
+            prompt_cache_ttl: None,
+            automatic_kimi_defaults: false,
             supports_reasoning_effort: false,
             reasoning_efforts: Vec::new(),
             reasoning_effort_server_default: false,

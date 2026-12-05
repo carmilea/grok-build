@@ -193,6 +193,32 @@ fn extract_retry_after(headers: &reqwest::header::HeaderMap) -> Option<u64> {
         .map(|s| s.min(120))
 }
 
+fn kimi_cache_write_tiers(headers: &reqwest::header::HeaderMap) -> (Option<u64>, Option<u64>) {
+    let read = |name| {
+        headers
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok())
+    };
+    (
+        read("msh-usage-cache-write-tokens-5m"),
+        read("msh-usage-cache-write-tokens-1h"),
+    )
+}
+
+fn log_kimi_cache_write_tiers(headers: &reqwest::header::HeaderMap) {
+    let (write_5m, write_1h) = kimi_cache_write_tiers(headers);
+    if write_5m.is_some() || write_1h.is_some() {
+        tracing::info!(
+            target: crate::sampling_log::TARGET,
+            event = "cache_write_tiers",
+            ttl_semantics = "locked_at_first_write",
+            write_5m,
+            write_1h,
+        );
+    }
+}
+
 fn extract_should_retry(headers: &reqwest::header::HeaderMap) -> Option<bool> {
     headers
         .get("x-should-retry")
@@ -1009,11 +1035,13 @@ impl SamplingClient {
     }
 
     async fn send(&self, request: reqwest::Request) -> Result<reqwest::Response> {
-        self.http
+        let response = self
+            .http
             .execute(request)
             .await
-            .inspect_err(|e| tracing::debug!("HTTP request failed: {}", e))
-            .map_err(Into::into)
+            .inspect_err(|e| tracing::debug!("HTTP request failed: {}", e))?;
+        log_kimi_cache_write_tiers(response.headers());
+        Ok(response)
     }
 
     async fn execute_stream_request(
@@ -1028,6 +1056,7 @@ impl SamplingClient {
             e
         })?;
         span_timing.record_response_headers();
+        log_kimi_cache_write_tiers(response.headers());
         Ok(response)
     }
 
@@ -2334,6 +2363,20 @@ mod tests {
         );
     }
 
+    #[test]
+    fn kimi_cache_write_headers_report_observed_ttl_buckets() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "Msh-Usage-Cache-Write-Tokens-5m",
+            HeaderValue::from_static("256"),
+        );
+        headers.insert(
+            "Msh-Usage-Cache-Write-Tokens-1h",
+            HeaderValue::from_static("1024"),
+        );
+        assert_eq!(kimi_cache_write_tiers(&headers), (Some(256), Some(1024)));
+    }
+
     fn minimal_config() -> SamplerConfig {
         SamplerConfig {
             api_key: Some("test-key".to_string()),
@@ -2362,6 +2405,8 @@ mod tests {
             search_parameters: None,
             response_format: None,
             reasoning_effort: None,
+            prompt_cache_key: None,
+            prompt_cache_options: None,
             x_grok_conv_id: None,
             x_grok_req_id: None,
             x_grok_session_id: None,

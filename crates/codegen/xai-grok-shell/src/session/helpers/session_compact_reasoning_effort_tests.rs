@@ -81,9 +81,10 @@ fn messages_stream() -> Vec<Event> {
 }
 
 /// Runs one compaction against a mock server for `backend` and returns the parsed request body.
-async fn compaction_request_body(
+async fn compaction_request_body_with_policy(
     backend: ApiBackend,
     reasoning_effort: Option<ReasoningEffort>,
+    prompt_cache: xai_grok_sampling_types::PromptCachePolicy,
 ) -> serde_json::Value {
     let (path, events): (&str, fn() -> Vec<Event>) = match backend {
         ApiBackend::ChatCompletions => ("/v1/chat/completions", chat_completions_stream),
@@ -127,6 +128,7 @@ async fn compaction_request_body(
         api_backend: backend.clone(),
         context_window: 256_000,
         reasoning_effort,
+        prompt_cache,
         ..Default::default()
     };
     let client = Client::new(config.clone()).unwrap();
@@ -160,6 +162,34 @@ async fn compaction_request_body(
         .expect("compaction request must reach the mock server");
     let _ = shutdown_tx.send(());
     body
+}
+
+async fn compaction_request_body(
+    backend: ApiBackend,
+    reasoning_effort: Option<ReasoningEffort>,
+) -> serde_json::Value {
+    compaction_request_body_with_policy(backend, reasoning_effort, Default::default()).await
+}
+
+#[tokio::test]
+async fn chat_compaction_sends_resolved_cache_policy() {
+    let body = compaction_request_body_with_policy(
+        ApiBackend::ChatCompletions,
+        Some(ReasoningEffort::Low),
+        xai_grok_sampling_types::PromptCachePolicy {
+            enabled: true,
+            ttl: Some(xai_grok_sampling_types::PromptCacheTtl::OneHour),
+        },
+    )
+    .await;
+    assert_eq!(
+        body.get("prompt_cache_key").and_then(|v| v.as_str()),
+        Some("reasoning-effort-test")
+    );
+    assert_eq!(
+        body.pointer("/prompt_cache_options/ttl"),
+        Some(&json!("1h"))
+    );
 }
 
 fn absent(body: &serde_json::Value, pointer: &str) -> bool {

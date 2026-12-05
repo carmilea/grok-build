@@ -129,6 +129,13 @@ impl UsageLedger {
         self.fold_entry(model_id, &call);
     }
 
+    /// Account for a provider response rejected before acceptance. It is real
+    /// spend, but not a user-visible agent loop turn.
+    pub fn record_rejected_call(&mut self, model_id: &str, usage: &TokenUsage) {
+        let call = UsageTotals::from_call(usage, None, None);
+        self.fold_entry(model_id, &call);
+    }
+
     /// Fold subagent usage without incrementing `main_loop_model_calls`.
     pub fn record_subagent(&mut self, by_model: &[(String, UsageTotals)], incomplete: bool) {
         for (model_id, totals) in by_model {
@@ -165,6 +172,17 @@ mod tests {
             cached_prompt_tokens: 0,
             cache_creation_prompt_tokens: 0,
         }
+    }
+
+    #[test]
+    fn rejected_calls_add_spend_without_turn_inflation() {
+        let mut ledger = UsageLedger::default();
+        ledger.record_rejected_call("kimi-k3", &tu(100, 20));
+        ledger.record_main_loop_call("kimi-k3", &tu(120, 30), None, None);
+        assert_eq!(ledger.totals.input_tokens, 220);
+        assert_eq!(ledger.totals.output_tokens, 50);
+        assert_eq!(ledger.totals.model_calls, 2);
+        assert_eq!(ledger.main_loop_model_calls, 1);
     }
 
     #[test]

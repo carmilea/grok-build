@@ -11,6 +11,102 @@ fn own_request(actor: &SessionActor, request_id: &xai_grok_sampler::RequestId) {
     );
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn rejected_usage_updates_ledger_without_context_or_turn_changes() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let mut fixture = make_replay_send_update_fixture().await;
+            let (chat_event_tx, _chat_event_rx) = tokio::sync::mpsc::unbounded_channel();
+            fixture.actor.chat_state_handle = xai_chat_state::ChatStateActor::spawn(
+                vec![],
+                Default::default(),
+                Box::new(xai_chat_state::NullChatPersistence),
+                chat_event_tx,
+                tokio_util::sync::CancellationToken::new(),
+            );
+            let actor = Arc::new(fixture.actor);
+            let req = xai_grok_sampler::RequestId::random();
+            own_request(&actor, &req);
+            actor.chat_state_handle.record_token_usage(777);
+            let before = actor.chat_state_handle.get_total_tokens().await;
+            actor
+                .handle_sampling_event(xai_grok_sampler::SamplingEvent::ResponseUsage {
+                    request_id: req,
+                    usage: Some(xai_grok_sampling_types::TokenUsage {
+                        prompt_tokens: 100,
+                        completion_tokens: 20,
+                        total_tokens: 120,
+                        reasoning_tokens: 20,
+                        cached_prompt_tokens: 60,
+                        cache_creation_prompt_tokens: 10,
+                    }),
+                    accepted: false,
+                    rejection: Some(xai_grok_sampler::SamplingErrorKind::EmptyResponse),
+                })
+                .await;
+            let ledger = actor
+                .chat_state_handle
+                .try_get_session_usage()
+                .await
+                .unwrap();
+            assert_eq!(ledger.totals.input_tokens, 100);
+            assert_eq!(ledger.totals.output_tokens, 20);
+            assert_eq!(ledger.totals.cached_read_tokens, 60);
+            assert_eq!(ledger.totals.cache_creation_tokens, 10);
+            assert_eq!(ledger.main_loop_model_calls, 0);
+            assert_eq!(actor.chat_state_handle.get_total_tokens().await, before);
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn rejected_response_without_usage_marks_both_ledgers_incomplete() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let mut fixture = make_replay_send_update_fixture().await;
+            let (chat_event_tx, _chat_event_rx) = tokio::sync::mpsc::unbounded_channel();
+            fixture.actor.chat_state_handle = xai_chat_state::ChatStateActor::spawn(
+                vec![],
+                Default::default(),
+                Box::new(xai_chat_state::NullChatPersistence),
+                chat_event_tx,
+                tokio_util::sync::CancellationToken::new(),
+            );
+            let actor = Arc::new(fixture.actor);
+            let req = xai_grok_sampler::RequestId::random();
+            own_request(&actor, &req);
+            actor
+                .handle_sampling_event(xai_grok_sampler::SamplingEvent::ResponseUsage {
+                    request_id: req,
+                    usage: None,
+                    accepted: false,
+                    rejection: Some(xai_grok_sampler::SamplingErrorKind::MaxTokensTruncation),
+                })
+                .await;
+            assert!(
+                actor
+                    .chat_state_handle
+                    .try_get_session_usage()
+                    .await
+                    .unwrap()
+                    .incomplete
+            );
+            assert!(
+                actor
+                    .chat_state_handle
+                    .try_get_prompt_usage()
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .incomplete
+            );
+            assert_eq!(actor.chat_state_handle.get_total_tokens().await, 0);
+        })
+        .await;
+}
+
 // ── StreamingTurnCapture tests ─────────────────────────────────.
 // The out-of-band per-turn capture covers the "user cancelled mid-reasoning" and "model burned the context window in reasoning tokens" cases.
 // It is deliberately NOT pushed into `chat_state`, so the model never sees the partial on later turns.

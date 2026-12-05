@@ -129,7 +129,7 @@ jobs:
           v="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/codegen/xai-grok-shell/Cargo.toml | head -1)-s"
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "GROK_VERSION=$v" >> "$GITHUB_ENV"
-          echo "building grok $v"
+          echo "building Grokzilla $v"
 
       - name: Build
         run: cargo build --release -p xai-grok-pager-bin --target ${{ matrix.target }}
@@ -141,11 +141,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          cp "target/${{ matrix.target }}/release/xai-grok-pager" dist/grok
+          cp "target/${{ matrix.target }}/release/gz" dist/gz
+          # Keep the legacy command in archives for the existing Homebrew formula.
+          cp dist/gz dist/grok
           # Apache-2.0 §4: distributions must carry the license; keep
           # third-party attribution alongside.
           cp LICENSE THIRD-PARTY-NOTICES dist/
-          tar -czf "grok-${{ steps.version.outputs.version }}-${{ matrix.name }}.tar.gz" -C dist grok LICENSE THIRD-PARTY-NOTICES
+          tar -czf "grokzilla-${{ steps.version.outputs.version }}-${{ matrix.name }}.tar.gz" -C dist gz grok LICENSE THIRD-PARTY-NOTICES
 
       # .deb/.rpm are Linux-only artifacts; ubuntu-latest runners ship Go.
       # Pinned (not @latest) so packaging output is reproducible across runs.
@@ -158,16 +160,16 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          "$(go env GOPATH)/bin/nfpm" package -f packaging/nfpm.yaml -p deb -t "grok_${VERSION}_amd64.deb"
-          "$(go env GOPATH)/bin/nfpm" package -f packaging/nfpm.yaml -p rpm -t "grok_${VERSION}_x86_64.rpm"
+          "$(go env GOPATH)/bin/nfpm" package -f packaging/nfpm.yaml -p deb -t "grokzilla_${VERSION}_amd64.deb"
+          "$(go env GOPATH)/bin/nfpm" package -f packaging/nfpm.yaml -p rpm -t "grokzilla_${VERSION}_x86_64.rpm"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: grok-${{ matrix.name }}
+          name: grokzilla-${{ matrix.name }}
           path: |
-            grok-*-${{ matrix.name }}.*
-            grok_*.deb
-            grok_*.rpm
+            grokzilla-*-${{ matrix.name }}.*
+            grokzilla_*.deb
+            grokzilla_*.rpm
           if-no-files-found: error
 
   release:
@@ -188,9 +190,9 @@ jobs:
           tag="${{ github.ref_name }}"
           v="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/codegen/xai-grok-shell/Cargo.toml | head -1)-s"
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --title "grok $v ($tag)" --generate-notes
+            gh release create "$tag" --title "Grokzilla $v ($tag)" --generate-notes
           fi
-          gh release upload "$tag" grok-*/*.tar.gz grok-*/*.deb grok-*/*.rpm --clobber
+          gh release upload "$tag" grokzilla-*/*.tar.gz grokzilla-*/*.deb grokzilla-*/*.rpm --clobber
 
   # Keeps carmilea/homebrew-grok pointed at the newest release. GH_PAT is a
   # PAT (repo scope) set via: gh auth token | gh secret set GH_PAT --repo
@@ -213,7 +215,7 @@ jobs:
         run: |
           tag="${{ github.ref_name }}"
           v="$(sed -n 's/^version = "\(.*\)"/\1/p' grok-build/crates/codegen/xai-grok-shell/Cargo.toml | head -1)-s"
-          asset="grok-${v}-macos-arm64.tar.gz"
+          asset="grokzilla-${v}-macos-arm64.tar.gz"
           url="https://github.com/carmilea/grok-build/releases/download/${tag}/${asset}"
 
           curl -fsSL "$url" -o "$asset"
@@ -249,6 +251,11 @@ jobs:
                 "$formula" > "$formula.tmp" && mv "$formula.tmp" "$formula"
             fi
           fi
+          # The archive carries both names; install and test the primary gz command.
+          if ! grep -q 'bin.install "gz"' "$formula"; then
+            sed -i '/bin\.install "grok"/i\  bin.install "gz"' "$formula"
+          fi
+          sed -i -E 's/system "grok", "--version"/system "gz", "--version"/g' "$formula"
           cat "$formula"
 
       - name: Commit and push if changed
@@ -267,5 +274,5 @@ jobs:
             exit 0
           fi
           git add Formula/grok.rb
-          git commit -m "grok ${{ github.ref_name }}: update formula"
+          git commit -m "Grokzilla ${{ github.ref_name }}: update formula"
           git push origin HEAD:main

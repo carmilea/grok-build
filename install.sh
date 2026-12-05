@@ -1,5 +1,5 @@
 #!/bin/sh
-# install.sh — fetch and install the latest grok-build (fork) release binary.
+# install.sh — fetch and install the latest Grokzilla release binary as `gz`.
 #
 #   curl -fsSL https://raw.githubusercontent.com/carmilea/grok-build/main/install.sh | sh
 #
@@ -21,7 +21,7 @@ os_raw="$(uname -s)"
 case "$os_raw" in
   Linux) os="linux" ;;
   Darwin) os="macos" ;;
-  *) err "unsupported OS '$os_raw'; grok-build ships Linux and macOS builds only" ;;
+  *) err "unsupported OS '$os_raw'; Grokzilla ships Linux and macOS builds only" ;;
 esac
 
 arch_raw="$(uname -m)"
@@ -44,9 +44,9 @@ fi
 
 # The tag carries a fourth component — the fork iteration counter, e.g.
 # `fork-1.0.45.1` — but assets mirror the three-component crate version with a
-# `-s` suffix: `grok-1.0.45-s-macos-arm64.tar.gz` (PATCH.md §3 step 8). Deriving
+# `-s` suffix: `grokzilla-1.0.45-s-macos-arm64.tar.gz` (PATCH.md §3 step 8). Deriving
 # the filename by stripping `fork-` alone yielded `grok-1.0.45.1-s-...`, which
-# 404s on every release ever cut. Read the asset name out of the release
+# 404s when the iteration component leaks into the asset. Read the release
 # metadata instead, so a naming change can never silently break the installer.
 
 release_json=""
@@ -71,7 +71,7 @@ fork_version="$(echo "$version" | sed -E 's/^fork-//; s/^([0-9]+\.[0-9]+\.[0-9]+
 
 asset="$(echo "$release_json" \
   | grep -o "\"[A-Za-z0-9._-]*-${asset_os}\.tar\.gz\"" | tr -d '"' | head -1 || true)"
-[ -n "$asset" ] || asset="grok-${fork_version}-${asset_os}.tar.gz"
+[ -n "$asset" ] || asset="grokzilla-${fork_version}-${asset_os}.tar.gz"
 url="https://github.com/$REPO/releases/download/$version/$asset"
 
 # ---- download & verify --------------------------------------------------------
@@ -88,19 +88,19 @@ else
   err "need 'curl' or 'wget' to download $asset"
 fi
 
-tar -tzf "$tmpdir/$asset" 2>/dev/null | grep -qx grok \
-  || err "downloaded tarball does not contain a 'grok' binary; aborting"
+tar -tzf "$tmpdir/$asset" 2>/dev/null | grep -qx gz \
+  || err "downloaded tarball does not contain a 'gz' binary; aborting"
 
-tar -xzf "$tmpdir/$asset" -C "$tmpdir" grok
+tar -xzf "$tmpdir/$asset" -C "$tmpdir" gz
 
 # ---- install ------------------------------------------------------------------
 
 mkdir -p "$INSTALL_DIR"
-install_path="$INSTALL_DIR/grok"
-cp "$tmpdir/grok" "$install_path"
+install_path="$INSTALL_DIR/gz"
+cp "$tmpdir/gz" "$install_path"
 chmod +x "$install_path"
 
-echo "installed grok $fork_version -> $install_path" >&2
+echo "installed Grokzilla $fork_version as gz -> $install_path" >&2
 
 case ":$PATH:" in
   *":$INSTALL_DIR:"*) ;;

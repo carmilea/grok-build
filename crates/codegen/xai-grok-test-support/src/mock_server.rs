@@ -56,6 +56,8 @@ pub struct MockModelEntry {
     /// Each entry is a table carrying a `value` key, or a bare value string.
     /// `parse_remote_model_value` defines the full shape.
     reasoning_efforts: Vec<Value>,
+    prompt_cache_key: Option<bool>,
+    prompt_cache_ttl: Option<String>,
     /// Sets `You are <label>` in the primary system prompt, so a model switch is visible on the wire.
     system_prompt_label: Option<String>,
 }
@@ -70,6 +72,8 @@ impl MockModelEntry {
             supports_reasoning_effort: false,
             reasoning_effort: None,
             reasoning_efforts: Vec::new(),
+            prompt_cache_key: None,
+            prompt_cache_ttl: None,
             system_prompt_label: None,
         }
     }
@@ -106,6 +110,12 @@ impl MockModelEntry {
         self
     }
 
+    pub fn with_prompt_cache(mut self, ttl: impl Into<String>) -> Self {
+        self.prompt_cache_key = Some(true);
+        self.prompt_cache_ttl = Some(ttl.into());
+        self
+    }
+
     pub fn with_system_prompt_label(mut self, label: impl Into<String>) -> Self {
         self.system_prompt_label = Some(label.into());
         self
@@ -137,6 +147,12 @@ impl MockModelEntry {
             }
             if !self.reasoning_efforts.is_empty() {
                 map.insert("reasoningEfforts".into(), json!(self.reasoning_efforts));
+            }
+            if let Some(enabled) = self.prompt_cache_key {
+                map.insert("promptCacheKey".into(), json!(enabled));
+            }
+            if let Some(ttl) = &self.prompt_cache_ttl {
+                map.insert("promptCacheTtl".into(), json!(ttl));
             }
             if let Some(label) = &self.system_prompt_label {
                 map.insert("systemPromptLabel".into(), json!(label));

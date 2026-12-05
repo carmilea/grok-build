@@ -1452,6 +1452,7 @@ async fn side_question_trims_reasoning_orphaned_by_mid_turn_truncation() {
                         id: "tc1".into(),
                         name: "read_file".into(),
                         arguments: "{}".into(),
+                        thought_signature: None,
                     }],
                     model_id: None,
                     model_fingerprint: None,
@@ -1489,6 +1490,31 @@ async fn side_question_trims_reasoning_orphaned_by_mid_turn_truncation() {
         .await;
 }
 
+#[tokio::test]
+async fn parent_cached_chat_request_uses_policy_not_backend_capability() {
+    let local = tokio::task::LocalSet::new();
+    let (actor, _gateway_rx) = local.run_until(build_actor()).await;
+    let request = actor.parent_cached_request(super::side_call::AuxCall {
+        items: Vec::new(),
+        tools: Vec::new(),
+        hosted_tools: Vec::new(),
+        model: "kimi-k3".to_string(),
+        reasoning_effort: Some(crate::sampling::ReasoningEffort::Low),
+        backend: crate::sampling::ApiBackend::ChatCompletions,
+        prompt_cache: xai_grok_sampling_types::PromptCachePolicy {
+            enabled: true,
+            ttl: Some(xai_grok_sampling_types::PromptCacheTtl::OneHour),
+        },
+        conv_id: "conv".to_string(),
+        req_id: "req".to_string(),
+    });
+    assert!(request.prompt_cache_key.is_some());
+    assert_eq!(
+        request.prompt_cache_ttl,
+        Some(xai_grok_sampling_types::PromptCacheTtl::OneHour)
+    );
+}
+
 /// Side calls persist text without executing tools, so the shared builder must pin `Fail` rather than inherit the default that salvages tool calls.
 #[tokio::test]
 async fn parent_cached_request_pins_fail_length_policy() {
@@ -1501,6 +1527,7 @@ async fn parent_cached_request_pins_fail_length_policy() {
         model: "test-model".to_string(),
         reasoning_effort: None,
         backend: crate::sampling::ApiBackend::Messages,
+        prompt_cache: Default::default(),
         conv_id: "conv".to_string(),
         req_id: "req".to_string(),
     });

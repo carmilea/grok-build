@@ -16,7 +16,7 @@ const zlib = require('zlib');
 const pkgName = '@xai-official/grok';
 const IS_WINDOWS = process.platform === 'win32';
 const EXE = IS_WINDOWS ? '.exe' : '';
-const BIN_NAME = `grok${EXE}`;
+const BIN_NAME = `${process.env.GROKZILLA_BIN_NAME || 'gz'}${EXE}`;
 // $GROK_HOME/bin (else ~/.grok/bin), matching the Rust grok_home():
 // a symlinked $HOME resolves the same way.
 function defaultGrokHome() {
@@ -89,7 +89,7 @@ function swapCanonical(versionedName, versionedPath) {
 function bootstrapCanonical(brotliPath, binaryPath, version) {
     try {
         fs.mkdirSync(CANONICAL_DIR, { recursive: true });
-        const versionedName = `grok-${version}${EXE}`;
+        const versionedName = `gz-${version}${EXE}`;
         const versionedPath = path.join(CANONICAL_DIR, versionedName);
         if (!fs.existsSync(versionedPath) && !writeVendorBinary(brotliPath, binaryPath, versionedPath)) {
             return null;

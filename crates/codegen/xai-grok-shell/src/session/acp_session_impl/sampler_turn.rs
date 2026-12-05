@@ -675,6 +675,7 @@ impl SessionActor {
                 context_window: std::num::NonZeroU64::new(256_000).unwrap(),
                 max_request_bytes: None,
                 reasoning_effort: None,
+                prompt_cache: Default::default(),
                 reasoning_summary: None,
                 stream_tool_calls: None,
             });
@@ -762,6 +763,7 @@ impl SessionActor {
             max_request_bytes: cfg.max_request_bytes,
             client_version: creds.client_version,
             reasoning_effort: cfg.reasoning_effort,
+            prompt_cache: cfg.prompt_cache,
             reasoning_summary: cfg.reasoning_summary,
             force_http1: false,
             max_retries: cfg.max_retries.or(Some(self.max_retries)),

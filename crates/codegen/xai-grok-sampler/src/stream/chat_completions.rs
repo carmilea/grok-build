@@ -64,7 +64,7 @@ pub fn stream_chat_completions<'a>(
         let mut reasoning_acc = String::new();
         // Tool call deltas keyed by positional index; each entry is (id, name, arguments_buffer)
         // The first chunk for an index carries the id and name and starts the arguments buffer; later chunks append to arguments only
-        let mut tool_call_acc: BTreeMap<u32, (String, String, String)> = BTreeMap::new();
+        let mut tool_call_acc: BTreeMap<u32, (String, String, String, Option<String>)> = BTreeMap::new();
 
         // Index counter spanning text and reasoning chunks (matches the shell's chunk_index used for notification correlation)
         let mut chunk_index: u64 = 0;
@@ -184,7 +184,7 @@ pub fn stream_chat_completions<'a>(
 
                     let entry = tool_call_acc
                         .entry(tc_delta.index)
-                        .or_insert_with(|| (String::new(), String::new(), String::new()));
+                        .or_insert_with(|| (String::new(), String::new(), String::new(), None));
 
                     let mut id_for_event: Option<String> = None;
                     let mut name_for_event: Option<String> = None;
@@ -193,6 +193,9 @@ pub fn stream_chat_completions<'a>(
                     if let Some(id) = tc_delta.id {
                         entry.0 = id.clone();
                         id_for_event = Some(id);
+                    }
+                    if let Some(signature) = tc_delta.thought_signature {
+                        entry.3 = Some(signature);
                     }
                     if let Some(func) = tc_delta.function {
                         if let Some(name) = func.name {
@@ -232,10 +235,11 @@ pub fn stream_chat_completions<'a>(
         // ── Build the final response ─────────────────────────────────
         let tool_calls: Vec<ToolCall> = tool_call_acc
             .into_values()
-            .map(|(id, name, arguments)| ToolCall {
+            .map(|(id, name, arguments, thought_signature)| ToolCall {
                 id: std::sync::Arc::<str>::from(id),
                 name,
                 arguments: std::sync::Arc::<str>::from(arguments),
+                thought_signature,
             })
             .collect();
 
@@ -566,6 +570,7 @@ mod tests {
                     name: Some("do_thing".into()),
                     arguments: Some("{\"x\": \"trunc".into()),
                 }),
+                thought_signature: None,
             }],
             tool_call_id: None,
         }]);
@@ -606,6 +611,7 @@ mod tests {
                     name: Some("do_thing".into()),
                     arguments: Some("{\"x\":".into()),
                 }),
+                thought_signature: None,
             }],
             tool_call_id: None,
         }]);
@@ -622,6 +628,7 @@ mod tests {
                     name: None,
                     arguments: Some("1}".into()),
                 }),
+                thought_signature: None,
             }],
             tool_call_id: None,
         }]);

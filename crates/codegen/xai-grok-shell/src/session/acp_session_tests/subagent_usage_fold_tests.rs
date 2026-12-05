@@ -83,6 +83,57 @@ async fn subagent_usage_fold_attribution_gate() {
         .await;
 }
 
+#[tokio::test(flavor = "current_thread")]
+async fn rejected_child_usage_folds_into_parent_without_turn_inflation() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let (child_events, _child_rx) = tokio::sync::mpsc::unbounded_channel();
+            let child = xai_chat_state::ChatStateActor::spawn(
+                vec![],
+                Default::default(),
+                Box::new(xai_chat_state::NullChatPersistence),
+                child_events,
+                tokio_util::sync::CancellationToken::new(),
+            );
+            child.record_rejected_call_usage(
+                Some("kimi-k3".into()),
+                xai_grok_sampling_types::TokenUsage {
+                    prompt_tokens: 100,
+                    completion_tokens: 20,
+                    total_tokens: 120,
+                    reasoning_tokens: 20,
+                    cached_prompt_tokens: 60,
+                    cache_creation_prompt_tokens: 10,
+                },
+            );
+            let child_ledger = child.try_get_session_usage().await.unwrap();
+            assert_eq!(child_ledger.main_loop_model_calls, 0);
+            let rows = child_ledger
+                .by_model
+                .iter()
+                .map(|(model, usage)| (model.clone(), usage.clone()))
+                .collect::<Vec<_>>();
+
+            let parent = make_actor().await;
+            *parent.current_prompt_id.lock().unwrap() = Some("p-child".into());
+            parent
+                .record_subagent_usage(&rows, Some("p-child"), false)
+                .await
+                .unwrap();
+            let parent_ledger = parent
+                .chat_state_handle
+                .try_get_session_usage()
+                .await
+                .unwrap();
+            assert_eq!(parent_ledger.totals.input_tokens, 100);
+            assert_eq!(parent_ledger.totals.output_tokens, 20);
+            assert_eq!(parent_ledger.totals.cached_read_tokens, 60);
+            assert_eq!(parent_ledger.totals.cache_creation_tokens, 10);
+            assert_eq!(parent_ledger.main_loop_model_calls, 0);
+        })
+        .await;
+}
+
 /// The exact command sequence a timed-out child leaves queued on `cmd_rx`: `RecordSubagentUsage` then `MarkSubagentUsageNotApplied` for the same prompt, serviced in order when the parent wakes.
 /// The usage must fold exactly once, both commands must ack, and the sticky mark must stain the ledgers on top of the applied fold (never re-open or re-attribute it).
 #[tokio::test(flavor = "current_thread")]

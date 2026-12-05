@@ -9,7 +9,7 @@
 # in a gitignored local.mk — it is included below and never committed.
 #
 # The installed `grok` is ~/.local/bin/grok, a wrapper that injects secrets and
-# execs ~/.local/bin/grok-bin, which symlinks to target/release/xai-grok-pager
+# execs ~/.local/bin/gz, which links to target/release/gz
 # in this repo — so `make build` alone updates the installed CLI in place.
 #
 # Fork patches (must survive every upstream sync):
@@ -54,8 +54,10 @@ SHELL := /bin/bash
 
 # ---- Config -----------------------------------------------------------------
 PAGER_CRATE   := xai-grok-pager-bin
-PAGER_BIN     := target/release/xai-grok-pager
-INSTALL_LINK  := $(HOME)/.local/bin/grok-bin
+PAGER_BIN     := target/release/gz
+INSTALL_LINK  := $(HOME)/.local/bin/gz
+LEGACY_INSTALL_LINK  := $(HOME)/.local/bin/grok-bin
+LEGACY_COMMAND_LINK  := $(HOME)/.local/bin/grok
 UPSTREAM      := upstream/main
 EGRESS_BASELINE := scripts/egress-baseline.txt
 EGRESS_BASELINE_NONHTTP := scripts/egress-baseline-nonhttp.txt
@@ -101,15 +103,18 @@ build: ## Release-build the grok binary (updates installed CLI via symlink)
 	fi
 	cargo build --release -p $(PAGER_CRATE)
 
-install: build ## Build + ensure ~/.local/bin/grok-bin points at this repo's binary
-	@actual=$$(readlink $(INSTALL_LINK) 2>/dev/null || echo "(missing)"); \
-	want="$(CURDIR)/$(PAGER_BIN)"; \
-	if [ "$$actual" = "$$want" ]; then \
-	  echo "grok-bin symlink OK -> $$actual"; \
-	else \
-	  echo "relinking grok-bin: $$actual -> $$want"; \
-	  ln -sfn "$$want" $(INSTALL_LINK); \
-	fi
+install: build ## Build + link gz and the legacy grok wrapper to this repo's binary
+	@for link in $(INSTALL_LINK) $(LEGACY_INSTALL_LINK) $(LEGACY_COMMAND_LINK); do \
+	  actual=$$(readlink "$$link" 2>/dev/null || echo "(missing)"); \
+	  want="$(CURDIR)/$(PAGER_BIN)"; \
+	  if [ "$$actual" = "$$want" ]; then \
+	    echo "$$link symlink OK -> $$actual"; \
+	  else \
+	    echo "relinking $$link: $$actual -> $$want"; \
+	    ln -sfn "$$want" "$$link"; \
+	  fi; \
+	done
+	@$(INSTALL_LINK) --version
 	@$(HOME)/.local/bin/grok --version
 
 deploy: install ## Alias for install (build + relink + version print)

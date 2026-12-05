@@ -79,6 +79,8 @@ pub struct SamplerConfig {
 
     // Reasoning effort
     pub reasoning_effort: Option<ReasoningEffort>,
+    #[serde(default)]
+    pub prompt_cache: xai_grok_sampling_types::PromptCachePolicy,
     /// Overrides the Responses API `reasoning.summary` the request builder sets; `None` leaves it as built.
     #[serde(default)]
     pub reasoning_summary: Option<ReasoningSummary>,
@@ -150,6 +152,7 @@ impl Default for SamplerConfig {
             stream_tool_calls: false,
             idle_timeout_secs: None,
             reasoning_effort: None,
+            prompt_cache: Default::default(),
             reasoning_summary: None,
             origin_client: None,
             client_identifier: None,

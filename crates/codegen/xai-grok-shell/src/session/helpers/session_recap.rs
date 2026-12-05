@@ -485,6 +485,7 @@ mod tests {
                 id: Arc::from("c1"),
                 name: "read_file".into(),
                 arguments: Arc::from("{}"),
+                thought_signature: None,
             }]),
             ConversationItem::tool_result("c1".to_string(), "ok".to_string()),
             ConversationItem::assistant("done".to_string()),
@@ -680,6 +681,7 @@ mod tests {
             id: Arc::from(id),
             name: "read_file".into(),
             arguments: Arc::from(args),
+            thought_signature: None,
         }
     }
 

@@ -13,7 +13,7 @@ isolated checkout — no stepping on each other's changes, no stashing.
 - **From the shell:**
 
   ```bash
-  grok --worktree=my-feature "refactor the auth module"
+  gz --worktree=my-feature "refactor the auth module"
   ```
 
   (Use `=` — otherwise the prompt is taken as the worktree name.)

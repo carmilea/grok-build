@@ -1,4 +1,4 @@
 #!/usr/bin/env node
-// On Unix npm installs, postinstall.js replaces this entry with a symlink to
-// the sibling grok-native binary; every other install launches through node.
+// Compatibility alias for the Grokzilla gz binary.
+process.env.GROKZILLA_BIN_NAME = 'gz';
 require('./grok-bootstrap.js');

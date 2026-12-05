@@ -27,6 +27,7 @@ pub(super) fn agent_turn(n: usize) -> Vec<ConversationItem> {
             id: id.as_str().into(),
             name: "read_file".to_string(),
             arguments: r#"{"path": "src/main.rs"}"#.into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result(id, "fn main() {}"),
     ]
@@ -84,6 +85,7 @@ pub(super) fn btw_mid_turn_conversation() -> Vec<ConversationItem> {
                 id: "call_1".into(),
                 name: "read_file".to_string(),
                 arguments: r#"{"path":"src/main.rs"}"#.into(),
+                thought_signature: None,
             }],
             model_id: Some("messages-compatible-model".into()),
             model_fingerprint: None,
@@ -104,6 +106,7 @@ pub(super) fn btw_mid_turn_conversation() -> Vec<ConversationItem> {
                 id: "call_2".into(),
                 name: "search_replace".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             }],
             model_id: Some("messages-compatible-model".into()),
             model_fingerprint: None,
@@ -121,6 +124,7 @@ pub(super) fn assistant_with_calls(calls: &[(&str, &str)]) -> ConversationItem {
                 id: (*id).into(),
                 name: (*name).into(),
                 arguments: "{}".into(),
+                thought_signature: None,
             })
             .collect(),
         model_id: None,

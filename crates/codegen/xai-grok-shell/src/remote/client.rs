@@ -740,6 +740,14 @@ pub(crate) fn parse_remote_model_value(
             .or_else(|| get_string(obj, "reasoning_effort"))
             .or_else(|| meta.and_then(|m| get_string(m, "reasoningEffort")))
             .and_then(|s| s.parse().ok()),
+        prompt_cache_key: get_string(obj, "promptCacheKey")
+            .or_else(|| get_string(obj, "prompt_cache_key"))
+            .and_then(|value| value.parse::<bool>().ok())
+            .or_else(|| obj.get("promptCacheKey").and_then(|v| v.as_bool())),
+        prompt_cache_ttl: get_string(obj, "promptCacheTtl")
+            .or_else(|| get_string(obj, "prompt_cache_ttl"))
+            .and_then(|value| serde_json::from_value(serde_json::Value::String(value)).ok()),
+        automatic_kimi_defaults: false,
         // This field is from the old format with one reasoning effort. It goes away with reasoning-efforts-deprecation
         supports_reasoning_effort: obj
             .get("supportsReasoningEffort")

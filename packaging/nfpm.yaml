@@ -6,22 +6,22 @@
 # below is populated from the workflow's already-computed fork version
 # (crate version + "-s", e.g. 1.0.38-s) at package time. This is the
 # documented nfpm behavior and needs no extra rendering step.
-name: grok
+name: grokzilla
 arch: amd64
 platform: linux
 version: "${VERSION}"
 maintainer: carmilea
 description: |
-  Privacy-hardened fork of xai-org/grok-build (telemetry and call-home disabled)
+  Grokzilla: multi-provider agentic coding with privacy-hardened defaults
 homepage: https://github.com/carmilea/grok-build
 license: Apache-2.0
 
 contents:
-  - src: dist/grok
-    dst: /usr/bin/grok
+  - src: dist/gz
+    dst: /usr/bin/gz
     file_info:
       mode: 0755
   - src: LICENSE
-    dst: /usr/share/doc/grok/LICENSE
+    dst: /usr/share/doc/grokzilla/LICENSE
   - src: THIRD-PARTY-NOTICES
-    dst: /usr/share/doc/grok/THIRD-PARTY-NOTICES
+    dst: /usr/share/doc/grokzilla/THIRD-PARTY-NOTICES

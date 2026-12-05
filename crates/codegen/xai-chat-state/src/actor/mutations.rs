@@ -470,6 +470,25 @@ impl ChatStateActor {
         );
     }
 
+    pub(super) fn record_rejected_call_usage(
+        &mut self,
+        model_id: Option<String>,
+        usage: &xai_grok_sampling_types::TokenUsage,
+    ) {
+        let model_key = match model_id.as_deref() {
+            Some(id) if !id.is_empty() => id,
+            _ => self.state.sampling_config.model.as_str(),
+        }
+        .to_owned();
+        self.state
+            .prompt_usage
+            .get_or_insert_default()
+            .record_rejected_call(&model_key, usage);
+        self.state
+            .session_usage
+            .record_rejected_call(&model_key, usage);
+    }
+
     pub(super) fn record_subagent_usage(
         &mut self,
         by_model: &[(String, crate::usage::UsageTotals)],

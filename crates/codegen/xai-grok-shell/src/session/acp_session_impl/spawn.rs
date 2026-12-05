@@ -595,13 +595,9 @@ pub(crate) async fn spawn_session_actor(
     drop(web_search_config_step);
     let embed_base_url = sampling_config.base_url.clone();
     let embed_api_key = sampling_config.api_key.clone();
-    let session_pruning_config: crate::config::PruningConfig = memory_config.as_ref().map_or_else(
-        || crate::config::PruningConfig {
-            enabled: false,
-            ..Default::default()
-        },
-        |mc| mc.pruning.clone(),
-    );
+    let session_pruning_config: crate::config::PruningConfig = memory_config
+        .as_ref()
+        .map_or_else(Default::default, |mc| mc.pruning.clone());
     let context_window_override = std::env::var("GROK_DEBUG_CONTEXT_WINDOW")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
@@ -641,6 +637,7 @@ pub(crate) async fn spawn_session_actor(
         context_window: context_window_override.unwrap_or(baseline_context_window),
         max_request_bytes: sampling_config.max_request_bytes,
         reasoning_effort: sampling_config.reasoning_effort,
+        prompt_cache: sampling_config.prompt_cache,
         reasoning_summary: sampling_config.reasoning_summary,
         stream_tool_calls: Some(sampling_config.stream_tool_calls),
     };

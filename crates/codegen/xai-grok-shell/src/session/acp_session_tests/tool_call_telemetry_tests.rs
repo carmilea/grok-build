@@ -16,6 +16,7 @@ use xai_grok_tools::registry::types::ToolConfig;
 
 fn search_call(id: &str, path: &str) -> crate::sampling::types::ToolCallResponse {
     crate::sampling::types::ToolCallResponse {
+        thought_signature: None,
         id: id.to_owned(),
         kind: "function".to_owned(),
         function: crate::sampling::types::ToolCallFunction::new(
@@ -201,6 +202,7 @@ fn tool_call(
     args: serde_json::Value,
 ) -> crate::sampling::types::ToolCallResponse {
     crate::sampling::types::ToolCallResponse {
+        thought_signature: None,
         id: id.to_owned(),
         kind: "function".to_owned(),
         function: crate::sampling::types::ToolCallFunction::new(name, args.to_string()),

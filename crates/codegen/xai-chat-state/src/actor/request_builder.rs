@@ -45,19 +45,15 @@ impl ChatStateActor {
         }
         let (trigger_bytes, reclaim_target_bytes) =
             image_budget_limits(self.state.sampling_config.max_request_bytes);
-        let budgeted = apply_image_budget_with_limits(
-            self.state.conversation.clone(),
-            trigger_bytes,
-            reclaim_target_bytes,
-        );
+        let (mut items, image_outcome) =
+            self.prepare_aligned_request_items(self.state.conversation.clone());
         let ImageBudgetOutcome {
             body_bytes,
             body_bytes_after,
             inline_images,
             needs_image_compaction,
             evicted,
-        } = budgeted.outcome;
-        let mut items = budgeted.items;
+        } = image_outcome;
         if inline_images > 0 {
             self.send_event(ChatStateEvent::ImageBudget {
                 body_bytes,
@@ -69,13 +65,17 @@ impl ChatStateActor {
                 body_bytes_after,
             });
         }
-        items = self.prune_items_for_turn_request(items);
         if let Some(reminder) = memory_reminder {
             inject_memory_reminder(&mut items, &reminder);
         }
-        items = crate::compaction_utils::ModelRequestHistory::from_raw(items).into_items();
 
         // Step 4: Assemble request
+        let prompt_cache_key = self
+            .state
+            .sampling_config
+            .prompt_cache
+            .enabled
+            .then(|| xai_grok_sampling_types::normalize_prompt_cache_key(&conv_id));
         ConversationRequest {
             items,
             tools: tool_definitions,
@@ -95,7 +95,8 @@ impl ChatStateActor {
             x_grok_user_id: None,
             trace,
             traceparent: None,
-            prompt_cache_key: None,
+            prompt_cache_key,
+            prompt_cache_ttl: self.state.sampling_config.prompt_cache.ttl,
             reasoning_effort: self.state.sampling_config.reasoning_effort,
             json_schema: None,
             // Execute completed tool calls on a Length-truncated turn instead
@@ -104,12 +105,24 @@ impl ChatStateActor {
         }
     }
 
+    pub(super) fn prepare_aligned_request_items(
+        &self,
+        items: Vec<ConversationItem>,
+    ) -> (Vec<ConversationItem>, ImageBudgetOutcome) {
+        let (trigger_bytes, reclaim_target_bytes) =
+            image_budget_limits(self.state.sampling_config.max_request_bytes);
+        let budgeted = apply_image_budget_with_limits(items, trigger_bytes, reclaim_target_bytes);
+        let items = self.prune_items_for_turn_request(budgeted.items);
+        let items = crate::compaction_utils::ModelRequestHistory::from_raw(items).into_items();
+        (items, budgeted.outcome)
+    }
+
     pub(super) fn prune_items_for_turn_request(
         &self,
         mut items: Vec<ConversationItem>,
     ) -> Vec<ConversationItem> {
         if should_prune(
-            self.state.total_tokens,
+            self.state.total_tokens + self.state.estimated_tokens_since_model,
             self.state.sampling_config.context_window,
         ) {
             prune_conversation(&mut items, &self.pruning_config);
@@ -136,6 +149,21 @@ pub(crate) fn prune_conversation(conversation: &mut [ConversationItem], config: 
         return;
     }
 
+    let active_tool_calls: std::collections::HashSet<String> = conversation
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            ConversationItem::Assistant(assistant) if !assistant.tool_calls.is_empty() => Some(
+                assistant
+                    .tool_calls
+                    .iter()
+                    .map(|call| call.id.to_string())
+                    .collect(),
+            ),
+            ConversationItem::Assistant(_) => None,
+            _ => None,
+        })
+        .unwrap_or_default();
     let mut turn_from_end: usize = 0;
     let mut seen_first_user = false;
 
@@ -152,6 +180,11 @@ pub(crate) fn prune_conversation(conversation: &mut [ConversationItem], config: 
             continue;
         };
 
+        // The latest assistant tool-call round remains intact until the next
+        // assistant response, including parallel calls with partial results.
+        if active_tool_calls.contains(tool_result.tool_call_id.as_str()) {
+            continue;
+        }
         // Never prune recent turns.
         if turn_from_end < config.keep_last_n_turns {
             continue;

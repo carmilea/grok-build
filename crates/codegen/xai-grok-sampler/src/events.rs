@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use xai_grok_sampling_types::{
     ApiErrorCode, ConversationResponse, EmptyResponseContext, ResponseModelMetadata, SamplingError,
-    SentCredential,
+    SentCredential, TokenUsage,
 };
 
 use crate::metrics::InferenceLatencyStats;
@@ -85,6 +85,15 @@ pub enum SamplingEvent {
         signature: String,
     },
 
+    /// Provider-reported usage for one completed HTTP response, before acceptance.
+    /// Session ledgers consume rejected attempts; accepted usage remains on `Completed`.
+    ResponseUsage {
+        request_id: RequestId,
+        usage: Option<TokenUsage>,
+        accepted: bool,
+        rejection: Option<SamplingErrorKind>,
+    },
+
     /// Streaming completed successfully.
     Completed {
         request_id: RequestId,
@@ -164,6 +173,7 @@ impl SamplingEvent {
             | Self::ToolCallDelta { request_id, .. }
             | Self::ResponseStarted { request_id, .. }
             | Self::ReasoningCompleted { request_id, .. }
+            | Self::ResponseUsage { request_id, .. }
             | Self::Completed { request_id, .. }
             | Self::DoomLoopSignals { request_id, .. }
             | Self::ImagesStripped { request_id, .. }

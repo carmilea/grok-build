@@ -4,6 +4,7 @@
     "description": "Bring Grok into your terminal",
     "license": "Apache-2.0",
     "bin": {
+        "gz": "bin/gz",
         "grok": "bin/grok"
     },
     "files": [

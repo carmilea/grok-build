@@ -764,6 +764,7 @@ pub(crate) fn install_permission_manager(
 #[cfg(test)]
 pub(crate) fn read_file_call(id: &str) -> ToolCallResponse {
     ToolCallResponse {
+        thought_signature: None,
         id: id.to_string(),
         kind: "function".to_string(),
         function: crate::sampling::types::ToolCallFunction::new(
@@ -779,6 +780,7 @@ pub(crate) fn search_replace_call(id: &str) -> ToolCallResponse {
 #[cfg(test)]
 pub(crate) fn search_replace_call_at(id: &str, path: &str) -> ToolCallResponse {
     ToolCallResponse {
+        thought_signature: None,
         id: id.to_string(),
         kind: "function".to_string(),
         function: crate::sampling::types::ToolCallFunction::new(

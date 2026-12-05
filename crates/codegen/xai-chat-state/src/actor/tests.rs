@@ -1765,6 +1765,7 @@ async fn build_request_repairs_dangling_tool_calls() {
             id: "call_1".into(),
             name: "my_tool".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         // No ToolResult for call_1 — repaired by ChatState::new() before any command.
     ]);
@@ -1918,11 +1919,13 @@ async fn build_request_with_multiple_tool_calls_and_results() {
                 id: "call_1".into(),
                 name: "tool_a".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
             ToolCall {
                 id: "call_2".into(),
                 name: "tool_b".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
         ]),
         ConversationItem::tool_result("call_1", "result a"),
@@ -1975,16 +1978,19 @@ async fn parallel_tool_calls_accept_first_reject_second_skip_third() {
                     id: "call_1".into(),
                     name: "read_file".to_string(),
                     arguments: r#"{"target_file":"src/main.rs"}"#.into(),
+                    thought_signature: None,
                 },
                 ToolCall {
                     id: "call_2".into(),
                     name: "edit_file".to_string(),
                     arguments: r#"{"target_file":"src/main.rs","new_string":"fixed"}"#.into(),
+                    thought_signature: None,
                 },
                 ToolCall {
                     id: "call_3".into(),
                     name: "run_terminal_cmd".to_string(),
                     arguments: r#"{"command":"cargo test"}"#.into(),
+                    thought_signature: None,
                 },
             ],
             model_id: Some("grok-3".to_string()),
@@ -2120,16 +2126,19 @@ async fn parallel_tool_calls_with_rejection_has_no_dangling_calls() {
                 id: "call_1".into(),
                 name: "read_file".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
             ToolCall {
                 id: "call_2".into(),
                 name: "edit_file".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
             ToolCall {
                 id: "call_3".into(),
                 name: "run_terminal_cmd".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
         ]));
 
@@ -2199,16 +2208,19 @@ async fn parallel_tool_calls_with_rejection_persists_all_items() {
                 id: "call_1".into(),
                 name: "read_file".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
             ToolCall {
                 id: "call_2".into(),
                 name: "edit_file".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
             ToolCall {
                 id: "call_3".into(),
                 name: "run_terminal_cmd".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
         ]));
     h.handle
@@ -2258,16 +2270,19 @@ async fn dangling_tool_calls_after_crash_are_repaired_on_load() {
                     id: "call_1".into(),
                     name: "read_file".to_string(),
                     arguments: r#"{"target_file":"src/main.rs"}"#.into(),
+                    thought_signature: None,
                 },
                 ToolCall {
                     id: "call_2".into(),
                     name: "edit_file".to_string(),
                     arguments: r#"{"target_file":"src/main.rs","new_string":"fixed"}"#.into(),
+                    thought_signature: None,
                 },
                 ToolCall {
                     id: "call_3".into(),
                     name: "run_terminal_cmd".to_string(),
                     arguments: r#"{"command":"cargo test"}"#.into(),
+                    thought_signature: None,
                 },
             ],
             model_id: Some("grok-3".to_string()),
@@ -2369,11 +2384,13 @@ async fn dangling_tool_calls_repair_is_consistent_between_state_and_request() {
                 id: "call_1".into(),
                 name: "read_file".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
             ToolCall {
                 id: "call_2".into(),
                 name: "edit_file".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
         ]),
         // Only call_1 has a result — call_2 is dangling
@@ -2418,16 +2435,19 @@ async fn all_tool_calls_dangling_after_crash() {
                 id: "call_1".into(),
                 name: "read_file".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
             ToolCall {
                 id: "call_2".into(),
                 name: "edit_file".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
             ToolCall {
                 id: "call_3".into(),
                 name: "run_terminal_cmd".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
         ]),
         // NO tool results at all — complete crash right after assistant was persisted
@@ -2506,16 +2526,19 @@ async fn live_cancel_before_any_tool_execution_repairs_on_next_user_message() {
                 id: "call_1".into(),
                 name: "read_file".to_string(),
                 arguments: r#"{"target_file":"src/main.rs"}"#.into(),
+                thought_signature: None,
             },
             ToolCall {
                 id: "call_2".into(),
                 name: "edit_file".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
             ToolCall {
                 id: "call_3".into(),
                 name: "run_terminal_cmd".to_string(),
                 arguments: r#"{"command":"cargo test"}"#.into(),
+                thought_signature: None,
             },
         ]));
 
@@ -2604,16 +2627,19 @@ async fn live_cancel_after_partial_tool_results_repairs_remaining() {
                 id: "call_1".into(),
                 name: "read_file".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
             ToolCall {
                 id: "call_2".into(),
                 name: "edit_file".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
             ToolCall {
                 id: "call_3".into(),
                 name: "run_terminal_cmd".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             },
         ]));
 
@@ -2727,6 +2753,7 @@ async fn harness_trace_items_ride_own_turn_not_the_live_capture() {
             id: "verifier-1".into(),
             name: "spawn_subagent".into(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("verifier-1", "Refuted"),
     ]);
@@ -2788,6 +2815,7 @@ async fn harness_trace_recorded_before_capture_seals_into_own_turn() {
             id: "planner-1".into(),
             name: "spawn_subagent".into(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("planner-1", "Done"),
     ]);
@@ -2841,6 +2869,7 @@ async fn harness_trace_turns_separate_per_flush_and_drain_clears() {
                 id: id.into(),
                 name: "spawn_subagent".into(),
                 arguments: "{}".into(),
+                thought_signature: None,
             }]),
             ConversationItem::tool_result(id, "Refuted"),
         ]
@@ -3035,6 +3064,7 @@ async fn turn_capture_survives_integrity_repair_prefix_shrink() {
         id: id.into(),
         name: "t".into(),
         arguments: "{}".into(),
+        thought_signature: None,
     };
     h.handle
         .push_assistant_response(ConversationItem::assistant_tool_calls(vec![
@@ -3196,6 +3226,7 @@ async fn has_dangling_tool_calls_reflects_unanswered_calls() {
             id: "call_1".into(),
             name: "my_tool".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]));
     assert!(h.handle.has_dangling_tool_calls().await);
 
@@ -3412,6 +3443,7 @@ async fn get_trailing_assistant_report_stops_at_tool_boundary() {
             id: "call_1".into(),
             name: "my_tool".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]));
     h.handle
         .push_tool_result(ConversationItem::tool_result("call_1", "ok"));
@@ -3672,6 +3704,7 @@ async fn get_trailing_assistant_report_joins_into_a_tool_calling_tail() {
         id: "call_1".into(),
         name: "my_tool".to_string(),
         arguments: "{}".into(),
+        thought_signature: None,
     }]);
     if let ConversationItem::Assistant(a) = &mut tail {
         a.content = "tence, done.".into();
@@ -3714,6 +3747,7 @@ async fn get_trailing_assistant_report_survives_trailing_tool_results() {
             id: "call_1".into(),
             name: "my_tool".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]));
     // Stationarity-style tail: the turn ends right after tool results with
     // no further assistant text. The last commentary must survive, unjoined.
@@ -4248,6 +4282,87 @@ async fn apply_turn_request_pruning_is_noop_under_half_window() {
 }
 
 #[tokio::test]
+async fn pruning_uses_new_tool_output_and_preserves_active_round_and_reasoning() {
+    use crate::actor::ChatStateActor;
+    use crate::persistence::MockChatPersistence;
+    use crate::types::PruningConfig;
+    let (mock, _rx) = MockChatPersistence::new();
+    let (event_tx, _) = tokio::sync::mpsc::unbounded_channel();
+    let handle = ChatStateActor::spawn_with_pruning(
+        vec![],
+        test_config_with_window(10_000),
+        PruningConfig {
+            keep_last_n_turns: 2,
+            soft_trim_threshold: 4000,
+            soft_trim_head: 20,
+            soft_trim_tail: 20,
+            hard_clear_age_turns: 10,
+            ..Default::default()
+        },
+        Box::new(mock),
+        event_tx,
+        tokio_util::sync::CancellationToken::new(),
+    );
+    push_turns(&handle, 5, 8_000).await;
+    handle.record_token_usage(4_000);
+    let _ = handle.get_total_tokens().await;
+    handle.push_tool_result(ConversationItem::Reasoning(
+        xai_grok_sampling_types::synthesized_reasoning_item("r".repeat(8_000)),
+    ));
+    handle.push_tool_result(ConversationItem::tool_result(
+        "active-call",
+        "active result",
+    ));
+    let pruned = handle
+        .apply_turn_request_pruning(handle.get_conversation().await)
+        .await;
+    assert!(
+        matches!(pruned.get(2), Some(ConversationItem::ToolResult(tr)) if tr.content.contains("[…trimmed…]")),
+        "new output must push the current estimate over the threshold"
+    );
+    assert!(pruned.iter().any(|item| matches!(item, ConversationItem::Reasoning(r) if xai_grok_sampling_types::reasoning_item_text(r).len() == 8_000)));
+    assert!(pruned.iter().any(|item| matches!(item, ConversationItem::ToolResult(tr) if tr.tool_call_id == "active-call" && tr.content.as_ref() == "active result")));
+}
+
+#[tokio::test]
+async fn pruning_protects_partial_parallel_tool_round_even_with_zero_recent_turns() {
+    use crate::actor::ChatStateActor;
+    use crate::persistence::MockChatPersistence;
+    let (mock, _rx) = MockChatPersistence::new();
+    let (event_tx, _) = tokio::sync::mpsc::unbounded_channel();
+    let handle = ChatStateActor::spawn_with_pruning(
+        vec![],
+        test_config_with_window(100),
+        crate::PruningConfig {
+            enabled: true,
+            keep_last_n_turns: 0,
+            soft_trim_threshold: 1,
+            soft_trim_head: 2,
+            soft_trim_tail: 2,
+            hard_clear_age_turns: 0,
+        },
+        Box::new(mock),
+        event_tx,
+        tokio_util::sync::CancellationToken::new(),
+    );
+    let calls = vec![
+        xai_grok_sampling_types::ToolCall::new("call-a", "read", "{}"),
+        xai_grok_sampling_types::ToolCall::new("call-b", "read", "{}"),
+    ];
+    handle.push_tool_result(ConversationItem::assistant_tool_calls(calls));
+    handle.push_tool_result(ConversationItem::tool_result(
+        "call-a",
+        "large active result",
+    ));
+    handle.record_token_usage(100);
+    let _ = handle.get_total_tokens().await;
+    let pruned = handle
+        .apply_turn_request_pruning(handle.get_conversation().await)
+        .await;
+    assert!(pruned.iter().any(|item| matches!(item, ConversationItem::ToolResult(tr) if tr.tool_call_id == "call-a" && tr.content.as_ref() == "large active result")));
+}
+
+#[tokio::test]
 async fn apply_turn_request_pruning_keeps_items_when_actor_is_gone() {
     let handle = crate::handle::ChatStateHandle::noop();
     let items = vec![ConversationItem::user("keep me")];
@@ -4705,6 +4820,55 @@ async fn context_window_downgrade_triggers_auto_compact() {
     );
 }
 
+#[tokio::test]
+async fn main_request_uses_resolved_cache_policy_and_conversation_identity() {
+    let h = TestHarness::new();
+    h.handle.update_sampling_config(SamplingConfig {
+        model: "kimi-k3.1-pro".into(),
+        prompt_cache: xai_grok_sampling_types::PromptCachePolicy {
+            enabled: true,
+            ttl: Some(xai_grok_sampling_types::PromptCacheTtl::OneHour),
+        },
+        ..Default::default()
+    });
+    let request = h
+        .handle
+        .build_request(
+            vec![],
+            None,
+            false,
+            None,
+            "conversation-1".into(),
+            "request-1".into(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(request.prompt_cache_key.as_deref(), Some("conversation-1"));
+    assert_eq!(
+        request.prompt_cache_ttl,
+        Some(xai_grok_sampling_types::PromptCacheTtl::OneHour)
+    );
+    let chat = xai_grok_sampling_types::ChatCompletionRequest::from(request);
+    assert_eq!(chat.prompt_cache_key.as_deref(), Some("conversation-1"));
+    assert_eq!(chat.prompt_cache_options.unwrap().ttl, "1h");
+
+    h.handle.update_sampling_config(SamplingConfig::default());
+    let request = h
+        .handle
+        .build_request(
+            vec![],
+            None,
+            false,
+            None,
+            "conversation-1".into(),
+            "request-2".into(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(request.prompt_cache_key, None);
+    assert_eq!(request.prompt_cache_ttl, None);
+}
+
 // KV-cache prefix stability through `build_conversation_request` (prune, memory, images, restore).
 // Prefix stability within a compaction epoch is what keeps the inference prefix cache hitting.
 // Targets the sibling-Reasoning shape: no placeholder/splice machinery.
@@ -5136,6 +5300,20 @@ async fn prefix_stable_after_image_pruning() {
         );
         idx2 += 1;
     }
+
+    let aligned = h
+        .handle
+        .prepare_aligned_request(h.handle.get_conversation().await)
+        .await;
+    let aligned_body = serialize_via_public_api(&xai_grok_sampling_types::ConversationRequest {
+        items: aligned,
+        ..Default::default()
+    });
+    assert_eq!(
+        aligned_body.get("input"),
+        body2.get("input"),
+        "aligned side calls must share image/pruning transformations"
+    );
 }
 
 /// Regression: small images under the 50 MB ceiling must be preserved across turns.
@@ -5193,6 +5371,7 @@ async fn build_request_budgets_tool_images_on_request_copy_only() {
             id: "call-1".into(),
             name: "read_file".into(),
             arguments: r#"{"target_file":"image.png"}"#.into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result_with_images(
             "call-1",
@@ -5450,6 +5629,7 @@ async fn repair_history_command_strips_orphan_and_persists() {
             id: "call_OK".into(),
             name: "read_file".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("call_OK", "fine"),
     ];

@@ -112,7 +112,8 @@ impl SessionActor {
             .map_err(|e| SideQuestionError::PrepareClient(e.to_string()))?;
 
         // Full conversation snapshot including system prompt, reasoning, tool calls, and results.
-        let mut items = self.chat_state_handle.get_conversation().await;
+        let items = self.chat_state_handle.get_conversation().await;
+        let mut items = self.chat_state_handle.prepare_aligned_request(items).await;
 
         let sampling_config = self.chat_state_handle.get_sampling_config().await;
         let reasoning_effort = sampling_config.as_ref().and_then(|c| c.reasoning_effort);
@@ -130,6 +131,9 @@ impl SessionActor {
             self.side_question_prompt_and_tools(question, images).await;
         items.push(instruction);
 
+        let prompt_cache = sampling_config
+            .as_ref()
+            .map_or(Default::default(), |c| c.prompt_cache);
         let model = sampling_config.map(|c| c.model).unwrap_or_default();
 
         let persist = |answer: String, success: bool, error: Option<String>, attempts: u32| {
@@ -156,6 +160,7 @@ impl SessionActor {
             model: model.clone(),
             reasoning_effort,
             backend: sampling_client.api_backend(),
+            prompt_cache,
             conv_id: btw_session_id.clone(),
             req_id: format!("xai-btw-{}", uuid::Uuid::new_v4()),
         });
@@ -180,7 +185,12 @@ impl SessionActor {
 
         match result {
             Ok(response) => {
-                log_prompt_cache_usage("btw", sampling_client.api_backend(), &response);
+                log_prompt_cache_usage(
+                    "btw",
+                    sampling_client.api_backend(),
+                    base_request.prompt_cache_key.is_some(),
+                    &response,
+                );
                 let content = response.assistant_text();
                 if content.is_empty() {
                     let err = SideQuestionError::EmptyResponse;

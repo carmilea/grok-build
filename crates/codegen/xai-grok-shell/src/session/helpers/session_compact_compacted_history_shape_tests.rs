@@ -53,6 +53,7 @@ async fn test_compacted_history_raw_strings() {
                 id: "tc1".into(),
                 name: "read_file".into(),
                 arguments: r#"{"target_file": "src/auth.rs"}"#.into(),
+                thought_signature: None,
             }],
             model_id: None,
             model_fingerprint: None,
@@ -67,6 +68,7 @@ async fn test_compacted_history_raw_strings() {
                 arguments:
                     r#"{"file_path": "src/auth.rs", "old_string": "buggy", "new_string": "fixed"}"#
                         .into(),
+                thought_signature: None,
             }],
             model_id: None,
             model_fingerprint: None,
@@ -225,6 +227,7 @@ async fn grok_build_compaction_drops_working_tail_regression_206460() {
                 id: "tc1".into(),
                 name: "read_file".into(),
                 arguments: r#"{"target_file": "src/auth.rs"}"#.into(),
+                thought_signature: None,
             }],
             model_id: None,
             model_fingerprint: None,
@@ -293,6 +296,7 @@ fn sanitize_then_validate_produces_valid_history() {
             id: "call_OK".into(),
             name: "edit".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("call_OK", "Tool call omitted..."),
         ConversationItem::user("summary"),

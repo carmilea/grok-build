@@ -122,6 +122,10 @@ impl SessionActor {
             }
         };
         let instruction = session_summary::title_refresh_instruction(self.reminder_wrapper_tag());
+        let conversation = self
+            .chat_state_handle
+            .prepare_aligned_request(conversation)
+            .await;
         let items = session_recap::budget_instruction_items(
             conversation,
             instruction,
@@ -138,9 +142,11 @@ impl SessionActor {
             model: setup.model.clone(),
             reasoning_effort: setup.reasoning_effort,
             backend: setup.client.api_backend(),
+            prompt_cache: setup.prompt_cache,
             conv_id: format!("title-refresh-{}", uuid::Uuid::new_v4()),
             req_id: format!("xai-title-refresh-{}", uuid::Uuid::new_v4()),
         });
+        let cache_key_forwarded = request.prompt_cache_key.is_some();
 
         let response = match tokio::time::timeout(
             TITLE_REFRESH_MODEL_TIMEOUT,
@@ -164,6 +170,7 @@ impl SessionActor {
         super::side_call::log_prompt_cache_usage(
             "title_refresh",
             setup.client.api_backend(),
+            cache_key_forwarded,
             &response,
         );
         let title = session_summary::clean_title_text(&response.assistant_text());

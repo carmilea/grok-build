@@ -193,17 +193,17 @@ function installBinLink(platformDir) {
     if (IS_WINDOWS) return;
     // Other package managers wrap the entry's `#!` line in their own launchers.
     if (!(process.env.npm_config_user_agent ?? '').startsWith('npm/')) return;
-    const brotliPath = path.join(platformDir, 'bin', `grok${EXE}.br`);
-    const binaryPath = path.join(platformDir, 'bin', `grok${EXE}`);
-    const nativePath = path.join(__dirname, 'grok-native');
-    const entryPath = path.join(__dirname, 'grok');
+    const brotliPath = path.join(platformDir, 'bin', `gz${EXE}.br`);
+    const binaryPath = path.join(platformDir, 'bin', `gz${EXE}`);
+    const nativePath = path.join(__dirname, 'gz-native');
+    const entryPath = path.join(__dirname, 'gz');
     const tmp = entryPath + `.link.${process.pid}`;
     try {
         if (!writeVendorBinary(brotliPath, binaryPath, nativePath)) {
             return;
         }
         try { fs.unlinkSync(tmp); } catch {}
-        fs.symlinkSync('./grok-native', tmp);
+        fs.symlinkSync('./gz-native', tmp);
         fs.renameSync(tmp, entryPath);
     } catch (e) {
         // Losing the link only costs latency; the node launcher still works.
@@ -212,7 +212,7 @@ function installBinLink(platformDir) {
     }
 }
 
-if (installBinary('grok', platformDir, `grok${EXE}`)) {
+if (installBinary('gz', platformDir, `gz${EXE}`)) {
     installBinLink(platformDir);
 }
 cleanupOldVersions('grok');
@@ -247,7 +247,7 @@ fs.writeFileSync(configPath, TOML.stringify(obj), 'utf8');
 
 // Shell completions: print setup hints (no silent shell config mutation).
 // Set GROK_INSTALL_COMPLETIONS=1 to auto-generate to ~/.grok/completions.
-const GROK_PATH = path.join(CANONICAL_DIR, `grok${EXE}`);
+const GROK_PATH = path.join(CANONICAL_DIR, `gz${EXE}`);
 if (process.env.GROK_INSTALL_COMPLETIONS === '1' && !IS_WINDOWS) {
     try {
         const { spawnSync } = require('child_process');
@@ -263,6 +263,6 @@ if (process.env.GROK_INSTALL_COMPLETIONS === '1' && !IS_WINDOWS) {
         console.log('Completions generated to ~/.grok/completions (bash/zsh)');
     } catch {}
 } else if (!IS_WINDOWS) {
-    console.log('Tip: grok completions bash > ~/.local/share/bash-completion/completions/grok');
-    console.log('     grok completions zsh  > ~/.zsh/completions/_grok');
+    console.log('Tip: gz completions bash > ~/.local/share/bash-completion/completions/gz');
+    console.log('     gz completions zsh  > ~/.zsh/completions/_gz');
 }

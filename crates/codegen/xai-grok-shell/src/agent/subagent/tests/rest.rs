@@ -2364,6 +2364,53 @@ fn resolve_model_override_to_config_no_resolver_for_byok_model() {
     assert!(config.bearer_resolver.is_none());
     assert_eq!(config.api_key.as_deref(), Some("sk-byok"));
 }
+#[test]
+fn non_grok_subagent_pins_keep_provider_policy_and_credentials() {
+    let mut ctx = ctx_with_toggle(HashMap::new());
+    let mut kimi = test_model_entry("kimi-k3.1-pro");
+    kimi.info.base_url = "https://api.moonshot.ai/v1".into();
+    kimi.info.prompt_cache_key = Some(true);
+    kimi.info.prompt_cache_ttl = Some(xai_grok_sampling_types::PromptCacheTtl::OneHour);
+    kimi.info.reasoning_effort = Some(xai_grok_sampling_types::ReasoningEffort::High);
+    kimi.api_key = Some("moonshot-key".into());
+    ctx.available_models.insert("kimi".into(), kimi);
+    let (config, id) = resolve_model_override_to_config("kimi", &ctx).unwrap();
+    assert_eq!(id.0.as_ref(), "kimi");
+    assert_eq!(config.base_url, "https://api.moonshot.ai/v1");
+    assert_eq!(config.api_key.as_deref(), Some("moonshot-key"));
+    assert_eq!(config.reasoning_effort, Some(xai_grok_sampling_types::ReasoningEffort::High));
+    assert!(config.prompt_cache.enabled);
+    assert_eq!(config.prompt_cache.ttl, Some(xai_grok_sampling_types::PromptCacheTtl::OneHour));
+
+    let mut neon = test_model_entry("gemini-4-neon");
+    neon.info.base_url = "https://generativelanguage.googleapis.com/v1beta/openai".into();
+    neon.api_key = Some("gemini-key".into());
+    ctx.available_models.insert("neon".into(), neon);
+    let (config, _) = resolve_model_override_to_config("neon", &ctx).unwrap();
+    assert_eq!(config.model, "gemini-4-neon");
+    assert_eq!(config.api_key.as_deref(), Some("gemini-key"));
+}
+
+#[tokio::test]
+async fn live_non_grok_parent_policy_reaches_child() {
+    let mut ctx = ctx_with_toggle(HashMap::new());
+    let chat = spawn_test_parent_chat_state("grok-parent");
+    chat.update_sampling_config(xai_grok_sampling_types::SamplingConfig {
+        model: "kimi-k3".into(),
+        base_url: "https://api.moonshot.ai/v1".into(),
+        reasoning_effort: Some(xai_grok_sampling_types::ReasoningEffort::Low),
+        prompt_cache: xai_grok_sampling_types::PromptCachePolicy {
+            enabled: true, ttl: Some(xai_grok_sampling_types::PromptCacheTtl::FiveMinutes),
+        },
+        ..Default::default()
+    });
+    ctx.parent_chat_state = Some(chat);
+    let (config, _) = read_parent_sampling_config(&ctx).await;
+    assert_eq!(config.model, "kimi-k3");
+    assert_eq!(config.reasoning_effort, Some(xai_grok_sampling_types::ReasoningEffort::Low));
+    assert!(config.prompt_cache.enabled);
+}
+
 #[tokio::test]
 async fn read_parent_sampling_config_resolves_backend_search_from_catalog() {
     let mut entry = test_model_entry("grok-4.5");

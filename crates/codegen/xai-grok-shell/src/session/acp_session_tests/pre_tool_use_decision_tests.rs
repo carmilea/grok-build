@@ -197,13 +197,14 @@ async fn pre_tool_use_rewrite_may_not_change_which_tool_runs() {
             );
             spawn_gateway_loop(gateway_rx);
 
-            let call = ToolCallResponse {
+            let call = ToolCallResponse { thought_signature: None,
                 id: "call_retarget".to_string(),
                 kind: "function".to_string(),
                 function: crate::sampling::types::ToolCallFunction::new(
                     "use_tool",
                     r#"{"tool_name":"linear__list_issues","tool_input":{}}"#,
                 ),
+
             };
             let result = prepare_call(&actor, call).await;
             assert!(

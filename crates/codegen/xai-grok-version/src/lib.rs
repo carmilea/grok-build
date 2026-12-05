@@ -6,6 +6,12 @@ use std::sync::OnceLock;
 
 use semver::Version;
 
+pub const PRODUCT_NAME: &str = "Grokzilla";
+pub const CLI_NAME: &str = "gz";
+pub const PRODUCT_ABOUT: &str = "Grokzilla TUI";
+/// Existing configuration, credentials, and sessions remain in this directory.
+pub const LEGACY_DATA_DIR: &str = ".grok";
+
 pub const TEST_VERSION_ENV: &str = "GROK_TEST_VERSION";
 
 pub const VERSION: &str = match option_env!("GROK_VERSION") {
@@ -57,6 +63,72 @@ pub fn display_version_with_commit(version_with_commit: &str, channel_label: &st
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_identity_is_grokzilla_with_gz_command() {
+        assert_eq!(PRODUCT_NAME, "Grokzilla");
+        assert_eq!(CLI_NAME, "gz");
+        assert_eq!(LEGACY_DATA_DIR, ".grok");
+    }
+
+    #[test]
+    fn shipped_install_and_package_paths_use_gz() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let installer = std::fs::read_to_string(root.join("install.sh")).unwrap();
+        assert!(installer.contains("install_path=\"$INSTALL_DIR/gz\""));
+        assert!(installer.contains("cp \"$tmpdir/gz\" \"$install_path\""));
+        let package = std::fs::read_to_string(root.join("packaging/nfpm.yaml")).unwrap();
+        assert!(package.contains("name: grokzilla"));
+        assert!(package.contains("dst: /usr/bin/gz"));
+        let release = std::fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
+        assert!(release.contains("/release/gz\" dist/gz"));
+        assert!(release.contains("cp dist/gz dist/grok"));
+        let makefile = std::fs::read_to_string(root.join("Makefile")).unwrap();
+        assert!(makefile.contains("INSTALL_LINK  := $(HOME)/.local/bin/gz"));
+        assert!(makefile.contains("LEGACY_INSTALL_LINK  := $(HOME)/.local/bin/grok-bin"));
+        assert!(makefile.contains("LEGACY_COMMAND_LINK  := $(HOME)/.local/bin/grok"));
+    }
+
+    #[test]
+    fn binary_consumers_and_homebrew_track_gz() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        for relative in [
+            "crates/codegen/xai-grok-test-support/src/env.rs",
+            "crates/codegen/xai-grok-pager-pty-harness/src/env.rs",
+        ] {
+            let source = std::fs::read_to_string(root.join(relative)).unwrap();
+            assert!(source.contains("CARGO_BIN_EXE_gz"), "{relative}");
+            assert!(
+                !source.contains("CARGO_BIN_EXE_xai-grok-pager"),
+                "{relative}"
+            );
+            assert!(
+                !source.contains("\"--bin\", \"xai-grok-pager\""),
+                "{relative}"
+            );
+        }
+        let release = std::fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
+        assert!(release.contains("bin.install \"gz\""));
+        assert!(release.contains("system \"gz\", \"--version\""));
+        let npm = std::fs::read_to_string(
+            root.join("crates/codegen/xai-grok-pager/npm/grok/package.json"),
+        )
+        .unwrap();
+        assert!(npm.contains("\"gz\": \"bin/gz\""));
+        for relative in [
+            "README.md",
+            "crates/codegen/xai-grok-shell/README.md",
+            "crates/codegen/xai-grok-pager/docs/user-guide/11-custom-models.md",
+        ] {
+            let docs = std::fs::read_to_string(root.join(relative)).unwrap();
+            for malformed in ["Grokzillauses", "gzlogin", "gzmodels", "gz-p"] {
+                assert!(
+                    !docs.contains(malformed),
+                    "{relative}: malformed {malformed}"
+                );
+            }
+        }
+    }
 
     /// Checks that the channel label is appended for alpha, stable, and empty labels.
     #[test]

@@ -321,23 +321,23 @@ lambda = 0.7             # 0.0 = max diversity, 1.0 = pure relevance
 
 ## CLI Commands
 
-The `grok memory` command manages memory from the shell. It has one subcommand, `clear`:
+The `gz memory` command manages memory from the shell. It has one subcommand, `clear`:
 
 ```bash
 # Clear workspace memory (MEMORY.md, sessions/, and index.sqlite). This is the default scope.
-grok memory clear
+gz memory clear
 
 # The same scope, stated explicitly
-grok memory clear --workspace
+gz memory clear --workspace
 
 # Clear the global MEMORY.md
-grok memory clear --global
+gz memory clear --global
 
 # Clear both workspace and global memory
-grok memory clear --all
+gz memory clear --all
 
 # Skip the confirmation prompt (-y is the short form)
-grok memory clear --yes
+gz memory clear --yes
 ```
 
 To edit memory from the shell, open the files in your editor directly -- for example, `$EDITOR ~/.grok/memory/MEMORY.md`.
@@ -447,7 +447,7 @@ enabled = true    # default
 
 ### Memory Not Working
 
-1. Verify memory is enabled: check `grok inspect` output.
+1. Verify memory is enabled: check `gz inspect` output.
 2. Check `GROK_MEMORY` or `[memory] enabled` in effective TOML.
 3. Check for `GROK_MEMORY=0` or a deprecated compatibility flag overriding config.
 

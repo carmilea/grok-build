@@ -184,15 +184,17 @@ impl SessionActor {
         incomplete: bool,
         respond_to: tokio::sync::oneshot::Sender<()>,
     ) {
-        match self
+        let applied = self
             .record_subagent_usage(by_model, parent_prompt_id, incomplete)
-            .await
-        {
+            .await;
+        match applied {
             Ok(SubagentUsageApply::AttributedToPrompt) => {
+                self.persist_live_usage().await;
                 let _ = respond_to.send(());
             }
             Ok(SubagentUsageApply::SessionOnly) => {
                 let _ = self.mark_subagent_usage_not_applied(parent_prompt_id).await;
+                self.persist_live_usage().await;
                 let _ = respond_to.send(());
             }
             Err(()) => {}

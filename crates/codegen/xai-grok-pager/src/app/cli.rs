@@ -6,26 +6,26 @@ use std::path::PathBuf;
 /// Top-level commands for the pager binary.
 #[derive(Debug, Clone, Subcommand)]
 pub enum Command {
-    /// Run Grok without the interactive UI
+    /// Run Grokzilla without the interactive UI
     Agent(Box<AgentArgs>),
-    /// Show the configuration Grok discovers for this directory
+    /// Show the configuration Grokzilla discovers for this directory
     Inspect {
         /// Emit machine-readable JSON output.
         #[arg(long)]
         json: bool,
     },
-    /// Check terminal, clipboard, color, and input support without starting Grok
+    /// Check terminal, clipboard, color, and input support without starting Grokzilla
     Doctor(crate::doctor_cmd::DoctorArgs),
     /// Manage running leader processes
     Leader(LeaderMgmtArgs),
     /// Sign out and clear cached credentials
     Logout,
-    /// Sign in to Grok
+    /// Sign in to Grokzilla
     Login {
         /// Ignored (kept for backwards compatibility). OAuth2 is now the only auth method.
         #[arg(long, hide = true)]
         legacy: bool,
-        /// Use Grok OAuth via auth.x.ai.
+        /// Use Grokzilla OAuth via auth.x.ai.
         #[arg(long = "oauth", alias = "oidc", conflicts_with_all = ["device_auth"])]
         oauth: bool,
         /// Use device-code authentication for headless/remote environments.
@@ -75,8 +75,8 @@ clipboard (containers, SSH) and your terminal does not handle OSC 52 itself
 sync with your window size.
 
 Examples:
-  grok wrap docker exec -it my-container bash
-  grok wrap kubectl exec -it my-pod -- bash
+  gz wrap docker exec -it my-container bash
+  gz wrap kubectl exec -it my-pod -- bash
 
 See ~/.grok/README.md for more information.
 ")]
@@ -394,9 +394,9 @@ pub struct LeaderArgs {
 }
 #[derive(Debug, Clone, Parser)]
 #[command(
-    name = "grok",
+    name = xai_grok_version::CLI_NAME,
     version = xai_grok_version::full_version(),
-    about = "Grok Build TUI",
+    about = xai_grok_version::PRODUCT_ABOUT,
     disable_version_flag = true,
     next_display_order = None,
     help_template = "\
@@ -757,7 +757,7 @@ pub struct PagerArgs {
     /// Run standalone even when leader mode is configured.
     #[arg(long, conflicts_with = "leader", hide = true)]
     pub no_leader: bool,
-    /// Initial prompt for the interactive session, e.g. `grok "fix the bug"` or `grok --worktree=feat "create this feature"`.
+    /// Initial prompt for the interactive session, e.g. `gz "fix the bug"` or `gz --worktree=feat "create this feature"`.
     #[arg(
         value_name = "PROMPT",
         conflicts_with_all = &["single",
@@ -803,6 +803,16 @@ fn strip_cur_dir(path: PathBuf) -> PathBuf {
         .filter(|component| !matches!(component, std::path::Component::CurDir))
         .collect()
 }
+fn cli_bin_name(argv0: Option<&str>) -> String {
+    argv0
+        .map(std::path::Path::new)
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        .filter(|n| matches!(*n, "gz" | "grok" | "agent"))
+        .unwrap_or(xai_grok_version::CLI_NAME)
+        .to_owned()
+}
+
 impl PagerArgs {
     pub fn memory_enabled_override(&self) -> Option<bool> {
         if self.experimental_memory {
@@ -824,15 +834,7 @@ impl PagerArgs {
     }
     /// Parse CLI arguments without applying side effects.
     pub fn parse_cli() -> Self {
-        let bin_name = std::env::args()
-            .next()
-            .as_deref()
-            .map(std::path::Path::new)
-            .and_then(|p| p.file_name())
-            .and_then(|n| n.to_str())
-            .filter(|n| *n == "grok" || *n == "agent")
-            .unwrap_or("grok")
-            .to_owned();
+        let bin_name = cli_bin_name(std::env::args().next().as_deref());
         Self::parse_from(std::iter::once(bin_name).chain(std::env::args().skip(1)))
     }
     /// Apply launch-directory path anchoring and `--cwd` after early commands have been dispatched without filesystem or process initialization.
@@ -1033,6 +1035,30 @@ impl PagerArgs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn executable_name_preserves_gz_and_legacy_aliases() {
+        assert_eq!(cli_bin_name(Some("/tmp/gz")), "gz");
+        assert_eq!(cli_bin_name(Some("/tmp/grok")), "grok");
+        assert_eq!(cli_bin_name(Some("/tmp/agent")), "agent");
+        assert_eq!(cli_bin_name(Some("/tmp/other")), "gz");
+    }
+
+    #[test]
+    fn public_cli_metadata_is_grokzilla_gz() {
+        use clap::CommandFactory;
+        let mut command = PagerArgs::command();
+        assert_eq!(command.get_name(), "gz");
+        assert_eq!(
+            command.get_about().map(|s| s.to_string()),
+            Some("Grokzilla TUI".into())
+        );
+        let mut help = Vec::new();
+        command.write_long_help(&mut help).unwrap();
+        let help = String::from_utf8(help).unwrap();
+        let legacy_product = regex::Regex::new(r"\bGrok\b").unwrap();
+        assert!(!legacy_product.is_match(&help), "stale CLI copy: {help}");
+    }
+
     #[test]
     fn version_flags_parse_as_early_intent_without_exiting() {
         for flag in ["--version", "-v", "-V"] {

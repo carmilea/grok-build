@@ -3822,8 +3822,8 @@ fn e2e_enterprise_endpoints_plus_partial_model_override() {
         "model's own api_key must beat session token"
     );
     assert_eq!(
-        sampling.base_url, "https://enterprise-proxy.acme.com/v1",
-        "sampling must route to enterprise proxy"
+        sampling.base_url, "https://enterprise-api.acme.com/v1",
+        "model API-key auth must route to the enterprise API endpoint"
     );
 }
 #[test]

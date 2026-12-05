@@ -121,6 +121,7 @@ fn test_chat_response_message_to_conversation_item() {
                 name: "read_file".to_string(),
                 arguments: r#"{"path": "/foo.txt"}"#.to_string(),
             },
+            thought_signature: None,
         }],
         tool_call_id: None,
         citations: None,
@@ -143,6 +144,7 @@ fn test_tool_calls_roundtrip_to_chat_request() {
         id: "call_abc123".into(),
         name: "read_file".to_string(),
         arguments: r#"{"path": "/foo.txt", "limit": 100}"#.into(),
+        thought_signature: None,
     };
 
     let item = ConversationItem::assistant_tool_calls(vec![tool_call.clone()]);
@@ -180,16 +182,19 @@ fn test_multiple_tool_calls_roundtrip() {
             id: "call_1".into(),
             name: "read_file".to_string(),
             arguments: r#"{"path": "/a.txt"}"#.into(),
+            thought_signature: None,
         },
         ToolCall {
             id: "call_2".into(),
             name: "bash".to_string(),
             arguments: r#"{"command": "ls -la"}"#.into(),
+            thought_signature: None,
         },
         ToolCall {
             id: "call_3".into(),
             name: "grep".to_string(),
             arguments: r#"{"pattern": "TODO", "path": "."}"#.into(),
+            thought_signature: None,
         },
     ];
 
@@ -225,6 +230,7 @@ fn test_assistant_with_content_and_tool_calls() {
             id: "call_1".into(),
             name: "read_file".to_string(),
             arguments: r#"{"path": "/test.txt"}"#.into(),
+            thought_signature: None,
         }],
         model_id: Some("grok-3".to_string()),
         model_fingerprint: None,
@@ -364,6 +370,7 @@ fn test_malformed_tool_arguments_sanitized_to_empty_object_in_chat_request() {
         id: "functions.search_replace:10".into(),
         name: "search_replace".to_string(),
         arguments: bad_args.into(),
+        thought_signature: None,
     };
 
     let item = ConversationItem::assistant_tool_calls(vec![tool_call]);
@@ -389,6 +396,7 @@ fn test_valid_tool_arguments_pass_through_unchanged_in_chat_request() {
         id: "call_1".into(),
         name: "search_replace".to_string(),
         arguments: valid_args.into(),
+        thought_signature: None,
     };
 
     let item = ConversationItem::assistant_tool_calls(vec![tool_call]);
@@ -518,6 +526,7 @@ fn test_sanitize_non_ascii_args_preview_does_not_panic() {
         id: "call_1".into(),
         name: "search_replace".to_string(),
         arguments: malformed.clone().into(),
+        thought_signature: None,
     };
     // Must not panic.
     let item = ConversationItem::assistant_tool_calls(vec![tool_call]);
@@ -535,6 +544,7 @@ fn test_sanitize_non_ascii_args_preview_does_not_panic() {
         id: "call_2".into(),
         name: "search_replace".to_string(),
         arguments: bad_args.clone().into(),
+        thought_signature: None,
     };
     let item_valid = ConversationItem::assistant_tool_calls(vec![tool_call_valid]);
     let chat_msg_valid = conversation_item_to_chat_message(item_valid);

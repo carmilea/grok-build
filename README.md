@@ -1,12 +1,12 @@
 <!-- FORK-README-START (keep this block contiguous; resolve upstream sync conflicts by keeping it at the top) -->
 
-> ## 🔒 Fork: privacy-hardened grok-build
+> ## 🔒 Grokzilla: privacy-hardened, multi-provider grok-build fork
 >
 > This is a **fork of [xai-org/grok-build](https://github.com/xai-org/grok-build)**,
 > currently synced to **1.0.38**. Everything below this section is upstream's
 > README and still applies; this section is what makes the fork different.
 >
-> **Releases:** Linux and macOS binaries (`grok X.Y.Z-s`) are built by GitHub
+> **Releases:** Linux and macOS binaries (`Grokzilla X.Y.Z-s`, command `gz`) are built by GitHub
 > Actions on `fork-*` tags and published on this repo's Releases page.
 > Windows is not shipped — upstream supports macOS and Linux build hosts
 > only (see "Building from source" below).
@@ -67,7 +67,7 @@
 >   usable, retired ones trimmed. Dry-run by default; `apply` writes
 >   (backing up `config.toml` first); a provider that errors is never
 >   trimmed, and entries referenced by `[models]` roles or the session are
->   always kept. Works headless: `grok -p "/api-model-update"`.
+>   always kept. Works headless: `gz -p "/api-model-update"`.
 >
 > ### Install
 >
@@ -83,8 +83,8 @@
 > brew update && brew upgrade carmilea/grok/grok
 > ```
 >
-> `grok --version` prints `X.Y.Z-s`; the `-s` suffix is how you tell this
-> fork's binary from a stock upstream one. Do not upgrade with `grok update`
+> `gz --version` prints `Grokzilla X.Y.Z-s`; the `-s` suffix identifies this
+> fork's binary. Do not upgrade with `gz update`
 > — patch 10 kills the automatic update paths, and the explicit command
 > fetches a **stock upstream** binary, not this fork.
 >
@@ -131,7 +131,7 @@
     <img alt="SpaceXAI logo" src="https://media.x.ai/v1/website/spacexai-symbol-black-transparent-6435cf42.png" width="96">
   </picture>
   <br>
-  Grok Build (<code>grok</code>)
+  Grokzilla (<code>gz</code>)
 </h1>
 
 **Grok Build** is SpaceXAI's terminal-based AI coding agent. It runs as a
@@ -157,7 +157,7 @@ where it tells you to install or update, see
 [Installing the released binary](#installing-the-released-binary) for this
 fork's equivalent.
 
-This repository contains the Rust source for the `grok` CLI/TUI and its agent
+This repository contains the Rust source for the `gz` CLI/TUI and its agent
 runtime. It is synced periodically from the SpaceXAI monorepo.
 
 A small `SOURCE_REV` file at the root records the full monorepo commit SHA
@@ -190,7 +190,7 @@ Install:
 ```sh
 brew install carmilea/grok/grok                                        # macOS (arm64)
 curl -fsSL https://raw.githubusercontent.com/carmilea/grok-build/main/install.sh | sh
-grok --version                                                         # expect: X.Y.Z-s
+gz --version                                                           # expect: Grokzilla X.Y.Z-s
 ```
 
 Upgrade:
@@ -200,7 +200,7 @@ brew update && brew upgrade carmilea/grok/grok
 ```
 
 The `-s` suffix on the version is how you tell this fork's binary from a stock
-upstream one. `grok update` is **not** the way to upgrade a Homebrew install:
+upstream one. `gz update` is **not** the way to upgrade a Homebrew install:
 the fork disables the automatic update paths (patch 10), and the explicit
 command, if it ran, would fetch a stock upstream binary rather than this one.
 
@@ -230,11 +230,11 @@ Requirements:
 
 ```sh
 cargo run -p xai-grok-pager-bin              # build + launch the TUI
-cargo build -p xai-grok-pager-bin --release  # release binary: target/release/xai-grok-pager
+cargo build -p xai-grok-pager-bin --release  # release binary: target/release/gz
 cargo check -p xai-grok-pager-bin            # fast validation
 ```
 
-The binary artifact is named `xai-grok-pager`; official installs ship it as
+The binary artifact is named `gz`; official installs expose it as
 `grok`. On first launch it opens your browser to authenticate — see the
 [authentication guide](crates/codegen/xai-grok-pager/docs/user-guide/02-authentication.md).
 
@@ -252,7 +252,7 @@ MCP servers, skills, plugins, hooks, headless mode, sandboxing, and more.
 
 | Path | Contents |
 |------|----------|
-| `crates/codegen/xai-grok-pager-bin` | Composition-root package; builds the `xai-grok-pager` binary |
+| `crates/codegen/xai-grok-pager-bin` | Composition-root package; builds the `gz` binary |
 | `crates/codegen/xai-grok-pager` | The TUI: scrollback, prompt, modals, rendering |
 | `crates/codegen/xai-grok-shell` | Agent runtime + leader/stdio/headless entry points |
 | `crates/codegen/xai-grok-tools` | Tool implementations (terminal, file edit, search, ...) |

@@ -895,6 +895,7 @@ async fn family_switch_compacts_lossy_with_new_model() {
                     id: std::sync::Arc::<str>::from("call_xai_minted_id"),
                     name: "run_terminal_command".to_string(),
                     arguments: std::sync::Arc::<str>::from(r#"{"command":"ls"}"#),
+                    thought_signature: None,
                 }]),
                 ConversationItem::ToolResult(xai_grok_sampling_types::ToolResultItem {
                     tool_call_id: "call_xai_minted_id".to_string(),
@@ -1066,6 +1067,7 @@ async fn e2e_auto_compact_413_steps_ladder_then_sticky_size_suppress() {
                     id: std::sync::Arc::<str>::from("call_1"),
                     name: "run_terminal_command".to_string(),
                     arguments: std::sync::Arc::<str>::from(r#"{"command":"ls"}"#),
+                    thought_signature: None,
                 }]),
                 ConversationItem::ToolResult(xai_grok_sampling_types::ToolResultItem {
                     tool_call_id: "call_1".to_string(),

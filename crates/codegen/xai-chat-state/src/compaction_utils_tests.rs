@@ -542,6 +542,7 @@ fn extract_messages_since_last_real_user_ignores_synthetic_boundary() {
             id: "call_AAA".into(),
             name: "search_replace".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("call_AAA", "ok"),
         ConversationItem::system_reminder("⚠️ SYSTEM REMINDER"),
@@ -549,6 +550,7 @@ fn extract_messages_since_last_real_user_ignores_synthetic_boundary() {
             id: "call_BBB".into(),
             name: "search_replace".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("call_BBB", "cancelled"),
     ];
@@ -827,6 +829,7 @@ async fn compaction_state_context_build_uses_real_user_and_real_tail() {
             id: "call_X".into(),
             name: "edit".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("call_X", "done"),
         ConversationItem::system_reminder("⚠️ SYSTEM REMINDER"),
@@ -834,6 +837,7 @@ async fn compaction_state_context_build_uses_real_user_and_real_tail() {
             id: "call_Y".into(),
             name: "edit".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("call_Y", "cancelled"),
     ];
@@ -1062,12 +1066,14 @@ async fn for_compaction_drops_recent_messages_preserves_query() {
             id: "tc1".into(),
             name: "read_file".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("tc1", "a".repeat(5000).as_str()),
         ConversationItem::assistant_tool_calls(vec![ToolCall {
             id: "tc2".into(),
             name: "search_replace".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("tc2", "ok"),
         ConversationItem::assistant("done"),
@@ -1557,6 +1563,7 @@ fn sanitize_strips_orphaned_tool_result() {
             id: "call_VALID".into(),
             name: "read_file".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("call_VALID", "ok"),
     ];
@@ -1579,6 +1586,7 @@ fn sanitize_keeps_assistant_with_unanswered_tool_calls() {
             id: "call_UNANSWERED".into(),
             name: "run_cmd".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
     ];
     let result = sanitize_compacted_history(items);
@@ -1595,6 +1603,7 @@ fn sanitize_strips_result_before_call() {
             id: "call_X".into(),
             name: "read_file".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
     ];
     let result = sanitize_compacted_history(items);
@@ -1614,6 +1623,7 @@ fn validate_detects_result_before_call() {
             id: "call_X".into(),
             name: "edit".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
     ];
     let invalid = validate_compacted_history(&items);
@@ -1628,6 +1638,7 @@ fn validate_passes_valid_history() {
             id: "call_A".into(),
             name: "edit".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("call_A", "done"),
     ];
@@ -1643,6 +1654,7 @@ fn sanitize_noop_on_valid_conversation() {
             id: "call_A".into(),
             name: "edit".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("call_A", "done"),
         ConversationItem::assistant("All done."),
@@ -1656,6 +1668,7 @@ fn call(id: &str) -> xai_grok_sampling_types::ToolCall {
         id: id.into(),
         name: "read_file".to_string(),
         arguments: "{}".into(),
+        thought_signature: None,
     }
 }
 /// The bricked-session shape: the assistant line owning a batch of tool
@@ -2001,11 +2014,13 @@ async fn build_compacted_history_multi_turn_with_parallel_tool_calls() {
                     id: "call_1".into(),
                     name: "read_file".to_string(),
                     arguments: r#"{"target_file":"src/main.rs"}"#.into(),
+                    thought_signature: None,
                 },
                 ToolCall {
                     id: "call_2".into(),
                     name: "read_file".to_string(),
                     arguments: r#"{"target_file":"src/lib.rs"}"#.into(),
+                    thought_signature: None,
                 },
             ],
             model_id: Some("grok-3".to_string()),
@@ -2035,11 +2050,13 @@ async fn build_compacted_history_multi_turn_with_parallel_tool_calls() {
                     name: "edit_file".to_string(),
                     arguments: r#"{"target_file":"src/main.rs","new_string":"Hello, world!"}"#
                         .into(),
+                    thought_signature: None,
                 },
                 ToolCall {
                     id: "call_4".into(),
                     name: "run_terminal_cmd".to_string(),
                     arguments: r#"{"command":"cargo test"}"#.into(),
+                    thought_signature: None,
                 },
             ],
             model_id: Some("grok-3".to_string()),
@@ -2835,6 +2852,7 @@ fn prepare_for_summarization_drops_reasoning_sibling_on_mutated_assistant() {
                 id: "tc1".into(),
                 name: "grep".into(),
                 arguments: "{}".into(),
+                thought_signature: None,
             }],
             model_id: None,
             model_fingerprint: None,
@@ -2914,6 +2932,7 @@ fn prepare_for_summarization_handles_multi_assistant_mixed_conversation() {
                 id: "tc1".into(),
                 name: "grep".into(),
                 arguments: "{}".into(),
+                thought_signature: None,
             }],
             model_id: None,
             model_fingerprint: None,
@@ -3000,6 +3019,7 @@ fn prepare_for_summarization_is_idempotent() {
                 id: "tc1".into(),
                 name: "ls".into(),
                 arguments: "{}".into(),
+                thought_signature: None,
             }],
             model_id: None,
             model_fingerprint: None,
@@ -3080,6 +3100,7 @@ fn prepare_conversation_for_segment_keeps_tool_io_unlike_summary() {
             id: "c1".into(),
             name: "read_file".to_string(),
             arguments: r#"{"target_file":"a.rs"}"#.into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("c1", "fn main() {}"),
     ];
@@ -3121,6 +3142,7 @@ fn verbatim_keeps_tool_calls_args_and_results() {
             id: "c1".into(),
             name: "read_file".to_string(),
             arguments: r#"{"target_file":"a.rs"}"#.into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("c1", "fn main() {}"),
     ];
@@ -3163,6 +3185,7 @@ fn verbatim_reasoning_kept_unless_messages_backend() {
                 id: "c1".into(),
                 name: "grep".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             }]),
             ConversationItem::tool_result("c1", "match"),
         ]
@@ -3198,6 +3221,7 @@ fn verbatim_truncates_trailing_incomplete_tool_call() {
             id: "c1".into(),
             name: "read_file".to_string(),
             arguments: r#"{"target_file":"a.rs"}"#.into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("c1", "fn main() {}"),
         // Trailing, no matching ToolResult — results never arrived.
@@ -3205,6 +3229,7 @@ fn verbatim_truncates_trailing_incomplete_tool_call() {
             id: "c2".into(),
             name: "grep".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
     ];
     let result = prepare_conversation_for_verbatim_summarization(conv, false);
@@ -3228,6 +3253,7 @@ fn verbatim_keeps_trailing_complete_tool_run() {
             id: "c1".into(),
             name: "read_file".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("c1", "ok"),
     ];
@@ -3281,6 +3307,7 @@ fn fit_drops_leading_orphan_tool_result() {
             id: "c1".into(),
             name: "read_file".to_string(),
             arguments: big.into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("c1", "result-old"),
         ConversationItem::user("recent"),
@@ -3306,6 +3333,7 @@ fn fit_truncates_oversized_tail_result_in_place() {
             id: "c1".into(),
             name: "read_file".to_string(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("c1", huge.as_str()), // triggering result
     ];

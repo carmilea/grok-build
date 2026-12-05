@@ -96,6 +96,7 @@ impl SessionActor {
                 context_window: new_context_window,
                 max_request_bytes: sampling_config.max_request_bytes,
                 reasoning_effort: sampling_config.reasoning_effort,
+                prompt_cache: sampling_config.prompt_cache,
                 reasoning_summary: sampling_config.reasoning_summary,
                 stream_tool_calls: Some(sampling_config.stream_tool_calls),
             });

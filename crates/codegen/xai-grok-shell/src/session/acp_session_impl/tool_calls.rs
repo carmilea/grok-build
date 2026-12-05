@@ -3415,6 +3415,7 @@ mod exit_plan_tail_predicate_tests {
     use xai_grok_tools::types::tool::ToolKind;
     fn call(name: &str, args: &str) -> crate::sampling::types::ToolCallResponse {
         crate::sampling::types::ToolCallResponse {
+            thought_signature: None,
             id: format!("call_{name}"),
             kind: "function".into(),
             function: crate::sampling::types::ToolCallFunction::new(name, args),

@@ -66,6 +66,7 @@ fn seed(actor: &SessionActor, schema: serde_json::Value) {
 
 async fn prepare(actor: &SessionActor, name: &str, arguments: &str) -> PreparedToolCall {
     let call = ToolCallResponse {
+        thought_signature: None,
         id: "call-1".to_owned(),
         kind: "function".to_owned(),
         function: crate::sampling::types::ToolCallFunction::new(name, arguments),

@@ -810,6 +810,7 @@ async fn read_parent_sampling_config(
                 max_request_bytes: cfg.max_request_bytes,
                 client_version: creds.client_version,
                 reasoning_effort: cfg.reasoning_effort,
+                prompt_cache: cfg.prompt_cache,
                 reasoning_summary: cfg.reasoning_summary,
                 force_http1: false,
                 max_retries: cfg.max_retries.or(ctx.sampling_config.max_retries),

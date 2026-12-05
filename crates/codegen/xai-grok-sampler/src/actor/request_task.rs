@@ -15,8 +15,9 @@ use tokio_util::sync::CancellationToken;
 use tracing::Instrument;
 
 use xai_grok_sampling_types::{
-    ApiErrorCode, ConversationRequest, ConversationResponse, EmptyResponseContext, SamplingError,
-    SentCredential, error::Result as SamplingResult,
+    ApiErrorCode, ConversationItem, ConversationRequest, ConversationResponse,
+    EmptyResponseContext, SamplingError, SentCredential, TokenUsage,
+    error::Result as SamplingResult,
 };
 
 use crate::actor::request_metadata::{
@@ -56,6 +57,7 @@ enum AttemptOutcome {
     Empty {
         context: EmptyResponseContext,
         doom_loop_signals: Vec<String>,
+        usage: Option<TokenUsage>,
     },
     /// Stream emitted [`SamplingEvent::Failed`].
     /// The captured raw error is what the retry loop classifies.
@@ -64,6 +66,7 @@ enum AttemptOutcome {
         error: SamplingError,
         doom_loop_signals: Vec<String>,
         recovery_items: Vec<xai_grok_sampling_types::ConversationItem>,
+        usage: Option<TokenUsage>,
     },
     /// `cancel_token` fired mid-attempt.
     /// The retry loop bails out without further attempts.
@@ -121,6 +124,7 @@ pub(crate) async fn run_request_task(
 
     let mut request = request;
     let mut retry_count: u32 = 0;
+    let mut empty_retry_count: u32 = 0;
     // Doom-loop recovery keeps its own resample budget, independent of the transport/empty budget above
     let doom_policy = config.doom_loop_recovery;
     let doom_max_retries = doom_policy.map_or(0, |p| p.max_retries);
@@ -130,7 +134,7 @@ pub(crate) async fn run_request_task(
     loop {
         sampling_span.record(
             "total_attempts",
-            (retry_count + doom_retry_count + 1) as i64,
+            (retry_count + empty_retry_count + doom_retry_count + 1) as i64,
         );
         if cancel_token.is_cancelled() {
             handle_cancellation(&event_tx, &request_id, &mut completion);
@@ -170,7 +174,7 @@ pub(crate) async fn run_request_task(
                         .iter()
                         .map(|signal| signal.raw.clone()),
                 );
-                metrics.attempts = retry_count + doom_retry_count + 1;
+                metrics.attempts = retry_count + empty_retry_count + doom_retry_count + 1;
                 if let Some(policy) = doom_policy {
                     let confident = policy.confident_triggers(&response.doom_loop_signals);
                     if !confident.is_empty() {
@@ -188,6 +192,7 @@ pub(crate) async fn run_request_task(
                     sampling_span.record("output_tokens", usage.completion_tokens);
                     sampling_span.record("reasoning_tokens", usage.reasoning_tokens);
                 }
+                emit_response_usage(&event_tx, &request_id, response.usage.clone(), true, None);
                 // Emit Completed only after the loop succeeds; the L2 stream's terminal event was suppressed by `run_one_attempt`
                 let terminal_event_queued = event_tx
                     .send(SamplingEvent::Completed {
@@ -206,7 +211,15 @@ pub(crate) async fn run_request_task(
             AttemptOutcome::Empty {
                 context,
                 doom_loop_signals,
+                usage,
             } => {
+                emit_response_usage(
+                    &event_tx,
+                    &request_id,
+                    usage,
+                    false,
+                    Some(SamplingErrorKind::EmptyResponse),
+                );
                 completion.merge_doom_loop_signals(doom_loop_signals);
                 tracing::warn!(
                     target: crate::sampling_log::TARGET,
@@ -223,23 +236,31 @@ pub(crate) async fn run_request_task(
                     "empty response from model: {reason} (retrying)",
                     reason = context.reason,
                 );
+                let had_reasoning = context.had_reasoning;
                 let err = SamplingError::EmptyResponse { context };
-                if !apply_retry_decision(
-                    &err,
-                    &mut retry_count,
-                    effective_max_retries,
-                    &retry_policy,
-                    &event_tx,
-                    &request_id,
-                    &mut request,
-                    &mut client,
-                    &config,
+                // Empty generations have a separate two-attempt ceiling and do not
+                // consume the transport/rate-limit retry budget.
+                if empty_retry_count >= 1 || max_retries <= 1 {
+                    let terminal_event_queued = emit_failed(&event_tx, &request_id, &err);
+                    send_completion(&mut completion, Err(err), terminal_event_queued);
+                    return request_id;
+                }
+                if had_reasoning {
+                    request.items.push(ConversationItem::user(
+                        "Provide the visible final answer now; do not emit only reasoning.",
+                    ));
+                }
+                empty_retry_count += 1;
+                emit_retrying(&event_tx, &request_id, empty_retry_count, 2, &err);
+                if !sleep_or_cancel(
+                    retry_mod::retry_after_or_backoff(empty_retry_count, err.retry_after()),
                     &cancel_token,
-                    &mut completion,
+                    empty_retry_count,
                     &sampling_span,
                 )
                 .await
                 {
+                    handle_cancellation(&event_tx, &request_id, &mut completion);
                     return request_id;
                 }
             }
@@ -247,7 +268,15 @@ pub(crate) async fn run_request_task(
                 error,
                 doom_loop_signals,
                 recovery_items,
+                usage,
             } => {
+                emit_response_usage(
+                    &event_tx,
+                    &request_id,
+                    usage,
+                    false,
+                    Some(SamplingErrorInfo::from(&error).kind),
+                );
                 completion.merge_doom_loop_signals(doom_loop_signals);
                 // Doom-loop resamples run on their own budget and never consult the transport classifier
                 // No classifier change can silently debit the transport budget for a doom failure
@@ -344,6 +373,24 @@ pub(crate) async fn run_request_task(
             }
         }
     }
+}
+
+fn emit_response_usage(
+    event_tx: &mpsc::UnboundedSender<SamplingEvent>,
+    request_id: &RequestId,
+    usage: Option<TokenUsage>,
+    accepted: bool,
+    rejection: Option<SamplingErrorKind>,
+) {
+    if accepted && usage.is_none() {
+        return;
+    }
+    let _ = event_tx.send(SamplingEvent::ResponseUsage {
+        request_id: request_id.clone(),
+        usage,
+        accepted,
+        rejection,
+    });
 }
 
 /// Apply a [`RetryDecision`]. Returns `true` if the loop should continue, `false` if the request is finished (either fatal or emit-to-session).
@@ -672,6 +719,7 @@ async fn drive_l2(
                 Some(SamplingEvent::Completed { response, metrics, .. }) => {
                     output_observed.store(true, Ordering::Relaxed);
                     await_first_output_span.take();
+                    let response_usage = response.usage.clone();
                     let mut all_triggers = Vec::new();
                     merge_signal_labels(
                         &mut all_triggers,
@@ -694,6 +742,7 @@ async fn drive_l2(
                                 },
                                 doom_loop_signals: all_triggers,
                                 recovery_items: failed_response.take_items(),
+                                usage: response_usage,
                             };
                         }
                     }
@@ -707,6 +756,7 @@ async fn drive_l2(
                                     error,
                                     doom_loop_signals: all_triggers,
                                     recovery_items: Vec::new(),
+                                    usage: response_usage,
                                 };
                             }
                         };
@@ -720,6 +770,7 @@ async fn drive_l2(
                         return AttemptOutcome::Empty {
                             context,
                             doom_loop_signals: all_triggers,
+                            usage: response_usage,
                         };
                     }
                     return AttemptOutcome::Completed { response, metrics };
@@ -740,6 +791,7 @@ async fn drive_l2(
                         error,
                         doom_loop_signals,
                         recovery_items,
+                        usage: None,
                     };
                 }
                 Some(SamplingEvent::DoomLoopSignals { triggers, .. }) => {
@@ -772,6 +824,7 @@ async fn drive_l2(
                         ),
                         doom_loop_signals,
                         recovery_items: Vec::new(),
+                        usage: None,
                     };
                 }
             }
@@ -1256,6 +1309,7 @@ mod tests {
             id: "call_1".into(),
             name: "do_thing".into(),
             arguments: arguments.into(),
+            thought_signature: None,
         }];
         event
     }

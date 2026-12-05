@@ -54,6 +54,12 @@ where
     Option::<T>::deserialize(deserializer).map(|opt| opt.unwrap_or_default())
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct PromptCacheOptions {
+    pub mode: String,
+    pub ttl: String,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ChatCompletionRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -81,6 +87,10 @@ pub struct ChatCompletionRequest {
     pub response_format: Option<crate::rs::ResponseFormat>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<ReasoningEffort>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_cache_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_cache_options: Option<PromptCacheOptions>,
 
     /// custom headers
     #[serde(skip)]
@@ -125,6 +135,8 @@ impl ChatCompletionRequest {
             search_parameters: None,
             response_format: None,
             reasoning_effort: None,
+            prompt_cache_key: None,
+            prompt_cache_options: None,
             x_grok_conv_id: None,
             x_grok_req_id: None,
             x_grok_session_id: None,
@@ -153,6 +165,8 @@ impl ChatCompletionRequest {
             search_parameters: None,
             response_format: None,
             reasoning_effort: None,
+            prompt_cache_key: None,
+            prompt_cache_options: None,
             x_grok_conv_id: None,
             x_grok_req_id: None,
             x_grok_session_id: None,
@@ -164,6 +178,21 @@ impl ChatCompletionRequest {
             trace: None,
             traceparent: None,
         }
+    }
+
+    pub fn with_prompt_cache(
+        mut self,
+        key: impl Into<String>,
+        ttl: Option<crate::PromptCacheTtl>,
+    ) -> Self {
+        self.prompt_cache_key = Some(crate::normalize_prompt_cache_key(key.into().as_str()));
+        self.prompt_cache_options = ttl.and_then(|ttl| {
+            ttl.as_wire_str().map(|ttl| PromptCacheOptions {
+                mode: "implicit".to_owned(),
+                ttl: ttl.to_owned(),
+            })
+        });
+        self
     }
 
     pub fn with_tools(mut self, tools: Vec<ToolDefinition>) -> Self {
@@ -435,6 +464,13 @@ pub struct ToolCallRequest {
     #[serde(rename = "type")]
     pub kind: ToolType,
     pub function: ToolCallFunction,
+    #[serde(
+        default,
+        rename = "thoughtSignature",
+        alias = "thought_signature",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub thought_signature: Option<String>,
 }
 
 impl ToolCallRequest {
@@ -443,11 +479,17 @@ impl ToolCallRequest {
             id: None,
             kind: ToolType::Function,
             function: ToolCallFunction::new(name, arguments),
+            thought_signature: None,
         }
     }
 
     pub fn with_id(mut self, id: impl Into<String>) -> Self {
         self.id = Some(id.into());
+        self
+    }
+
+    pub fn with_thought_signature(mut self, signature: Option<String>) -> Self {
+        self.thought_signature = signature;
         self
     }
 }
@@ -504,6 +546,13 @@ pub struct ToolCallResponse {
     #[serde(rename = "type")]
     pub kind: String,
     pub function: ToolCallFunction,
+    #[serde(
+        default,
+        rename = "thoughtSignature",
+        alias = "thought_signature",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub thought_signature: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -547,6 +596,8 @@ pub struct Usage {
 pub struct PromptTokensDetails {
     #[serde(default)]
     pub cached_tokens: u32,
+    #[serde(default)]
+    pub cache_write_tokens: u32,
     #[serde(default)]
     pub audio_tokens: u32,
 }
@@ -606,6 +657,13 @@ pub struct ToolCallDelta {
     /// The function name and/or argument fragment.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub function: Option<ToolCallFunctionDelta>,
+    #[serde(
+        default,
+        rename = "thoughtSignature",
+        alias = "thought_signature",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub thought_signature: Option<String>,
 }
 
 /// `name` is only present in the first chunk; `arguments` may arrive across many chunks.
@@ -1118,11 +1176,11 @@ impl ApiBackend {
         matches!(self, Self::ChatCompletions | Self::Responses)
     }
 
-    /// Whether [`ConversationRequest::prompt_cache_key`] reaches the wire. Only the Responses mapping sends it, so a key set elsewhere is inert.
+    /// Whether the backend mapping can serialize [`ConversationRequest::prompt_cache_key`]. Resolved provider policy controls whether a key is populated.
     ///
     /// [`ConversationRequest::prompt_cache_key`]: crate::conversation::ConversationRequest::prompt_cache_key
     pub fn forwards_prompt_cache_key(&self) -> bool {
-        matches!(self, Self::Responses)
+        matches!(self, Self::ChatCompletions | Self::Responses)
     }
 
     /// Request-body cap the hosts speaking this protocol enforce; the budget when a model sets no `max_request_bytes`.
@@ -1204,6 +1262,8 @@ pub struct SamplingConfig {
     /// Reasoning effort level for reasoning models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<ReasoningEffort>,
+    #[serde(default)]
+    pub prompt_cache: crate::PromptCachePolicy,
     /// Responses API `reasoning.summary`; `None` keeps the request builder's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_summary: Option<ReasoningSummary>,
@@ -1233,6 +1293,7 @@ impl Default for SamplingConfig {
             context_window: NonZeroU64::MIN,
             max_request_bytes: None,
             reasoning_effort: None,
+            prompt_cache: Default::default(),
             reasoning_summary: None,
             stream_tool_calls: None,
         }

@@ -219,6 +219,7 @@ impl ShellToolsetConfig {
             max_request_bytes: None,
             client_version: None,
             reasoning_effort: None,
+            prompt_cache: Default::default(),
             reasoning_summary: None,
             force_http1: false,
             max_retries: None,

@@ -373,6 +373,7 @@ fn test_tool_calls_to_responses_api() {
             id: "call_1".into(),
             name: "bash".to_string(),
             arguments: r#"{"command": "ls"}"#.into(),
+            thought_signature: None,
         }]),
     ]);
 
@@ -405,6 +406,7 @@ fn test_tool_result_to_responses_api() {
             id: "call_1".into(),
             name: "bash".to_string(),
             arguments: r#"{"command": "ls"}"#.into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("call_1", "file1.txt\nfile2.txt\nfile3.txt"),
     ]);
@@ -444,11 +446,13 @@ fn test_multiple_tool_results_to_responses_api() {
                 id: "call_1".into(),
                 name: "bash".to_string(),
                 arguments: r#"{"command": "ls"}"#.into(),
+                thought_signature: None,
             },
             ToolCall {
                 id: "call_2".into(),
                 name: "bash".to_string(),
                 arguments: r#"{"command": "pwd"}"#.into(),
+                thought_signature: None,
             },
         ]),
         ConversationItem::tool_result("call_1", "output1"),
@@ -836,6 +840,7 @@ fn test_malformed_tool_arguments_sanitized_in_responses_api() {
         id: "call_bad".into(),
         name: "search_replace".to_string(),
         arguments: bad_args.into(),
+        thought_signature: None,
     };
 
     let item = ConversationItem::assistant_tool_calls(vec![tool_call]);
@@ -1018,6 +1023,7 @@ fn test_tool_result_with_images_to_responses_api() {
             id: "call_1".into(),
             name: "read_file".to_string(),
             arguments: r#"{"target_file": "photo.png"}"#.into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result_with_images(
             "call_1",
@@ -1070,6 +1076,7 @@ fn test_tool_result_without_images_stays_text() {
             id: "call_1".into(),
             name: "bash".to_string(),
             arguments: r#"{"command": "ls"}"#.into(),
+            thought_signature: None,
         }]),
         ConversationItem::tool_result("call_1", "file1.txt\nfile2.txt"),
     ]);
@@ -1576,6 +1583,7 @@ fn empty_content_assistant_with_tool_calls_and_reasoning() {
                 id: Arc::<str>::from("call_1"),
                 name: "read_file".to_string(),
                 arguments: Arc::<str>::from("{}"),
+                thought_signature: None,
             }],
             model_id: None,
             model_fingerprint: None,

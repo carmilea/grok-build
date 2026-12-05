@@ -215,14 +215,14 @@ pub fn grok_binary() -> PathBuf {
         return path;
     }
 
-    if let Ok(path) = std::env::var("CARGO_BIN_EXE_xai-grok-pager") {
+    if let Ok(path) = std::env::var("CARGO_BIN_EXE_gz") {
         let p = PathBuf::from(path);
         if p.exists() {
             return p;
         }
     }
 
-    ensure_cargo_bin("xai-grok-pager-bin", "xai-grok-pager")
+    ensure_cargo_bin("xai-grok-pager-bin", "gz")
 }
 
 fn resolved_override() -> Option<PathBuf> {
@@ -338,7 +338,7 @@ mod tests {
 
     #[test]
     fn shipped_pager_binary_is_not_the_grok_binary_path() {
-        let name = format!("xai-grok-pager{}", std::env::consts::EXE_SUFFIX);
+        let name = format!("gz{}", std::env::consts::EXE_SUFFIX);
         let grok = target_dir().join("debug").join(&name);
         let shipped = shipped_pager_target_dir().join("debug").join(&name);
         assert_ne!(grok, shipped);
@@ -347,7 +347,7 @@ mod tests {
     #[test]
     fn feature_stamp_mismatch_rejects_the_shipped_binary() {
         let dir = std::env::temp_dir().join("shipped-pager-stamp-mismatch");
-        let binary = dir.join(format!("xai-grok-pager{}", std::env::consts::EXE_SUFFIX));
+        let binary = dir.join(format!("gz{}", std::env::consts::EXE_SUFFIX));
         let stamp = binary.with_extension("features");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(&binary, b"shipped").unwrap();
@@ -372,7 +372,7 @@ mod tests {
         let out_target = dir.join("out");
         let debug = out_target.join("debug");
         std::fs::create_dir_all(&debug).unwrap();
-        let binary = debug.join(format!("xai-grok-pager{}", std::env::consts::EXE_SUFFIX));
+        let binary = debug.join(format!("gz{}", std::env::consts::EXE_SUFFIX));
         std::fs::write(&binary, b"stale").unwrap();
         let features = ["jemalloc", "chat"];
         std::fs::write(binary.with_extension("features"), feature_stamp(&features)).unwrap();
@@ -388,7 +388,7 @@ mod tests {
         std::fs::set_permissions(&cargo, perms).unwrap();
         let got = build_shipped_pager(
             "xai-grok-pager-bin",
-            "xai-grok-pager",
+            "gz",
             &features,
             &out_target,
             &dir,

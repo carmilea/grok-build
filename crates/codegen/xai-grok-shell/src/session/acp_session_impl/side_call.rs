@@ -43,6 +43,7 @@ impl From<&xai_grok_sampling_types::TokenUsage> for PromptCacheUsage {
 pub(crate) fn log_prompt_cache_usage(
     call: &str,
     backend: crate::sampling::ApiBackend,
+    cache_key_forwarded: bool,
     response: &xai_grok_sampling_types::ConversationResponse,
 ) {
     let Some(usage) = response.usage.as_ref() else {
@@ -58,7 +59,7 @@ pub(crate) fn log_prompt_cache_usage(
         uncached_prompt_tokens = usage.uncached_prompt_tokens,
         cache_read_rate = usage.cache_read_rate,
         cache_write_rate = usage.cache_write_rate,
-        cache_key_forwarded = backend.forwards_prompt_cache_key(),
+        cache_key_forwarded,
         "auxiliary call prompt cache usage"
     );
 }
@@ -74,6 +75,7 @@ pub(crate) struct AuxCall {
     pub(crate) reasoning_effort: Option<xai_grok_sampling_types::ReasoningEffort>,
     /// Says whether the cache key gets sent, which is what decides the conv id below.
     pub(crate) backend: crate::sampling::ApiBackend,
+    pub(crate) prompt_cache: xai_grok_sampling_types::PromptCachePolicy,
     pub(crate) conv_id: String,
     pub(crate) req_id: String,
 }
@@ -86,6 +88,7 @@ pub(crate) struct SideCallSetup {
     pub(crate) model: String,
     /// Must match the main turn so the side-call shares the prompt-cache prefix.
     pub(crate) reasoning_effort: Option<xai_grok_sampling_types::ReasoningEffort>,
+    pub(crate) prompt_cache: xai_grok_sampling_types::PromptCachePolicy,
 }
 
 pub(super) fn should_strip_side_call_reasoning(
@@ -106,7 +109,9 @@ impl SessionActor {
         // Only the Responses mapping sends the cache key
         // On the other backends the conv id is what ties a call to its conversation, so it has to stay the parent session id
         // The `btw-`/`recap-` label still shows up in `x_grok_req_id`
-        let conv_id = if call.backend.forwards_prompt_cache_key() {
+        let forwards_key = matches!(call.backend, crate::sampling::ApiBackend::Responses)
+            || call.prompt_cache.enabled;
+        let conv_id = if forwards_key {
             call.conv_id
         } else {
             session_id.clone()
@@ -124,7 +129,9 @@ impl SessionActor {
             x_grok_req_id: Some(call.req_id),
             x_grok_session_id: Some(session_id.clone()),
             x_grok_agent_id: Some(xai_grok_telemetry::id::agent_id()),
-            prompt_cache_key: Some(session_id),
+            prompt_cache_key: forwards_key
+                .then(|| xai_grok_sampling_types::normalize_prompt_cache_key(&session_id)),
+            prompt_cache_ttl: call.prompt_cache.ttl,
             // Side calls persist text and never execute tools (the attached tools only align the prompt-cache prefix)
             // A Length sample must fail rather than salvage
             length_policy: xai_grok_sampling_types::LengthPolicy::Fail,
@@ -144,6 +151,9 @@ impl SessionActor {
             .map(|c| c.context_window.get())
             .unwrap_or(DEFAULT_CONTEXT_WINDOW);
         let reasoning_effort = sampling_config.as_ref().and_then(|c| c.reasoning_effort);
+        let prompt_cache = sampling_config
+            .as_ref()
+            .map_or(Default::default(), |c| c.prompt_cache);
         let strip_reasoning =
             should_strip_side_call_reasoning(client.api_backend(), reasoning_effort);
         let model = sampling_config.map(|c| c.model).unwrap_or_default();
@@ -153,6 +163,7 @@ impl SessionActor {
             context_window,
             model,
             reasoning_effort,
+            prompt_cache,
         })
     }
 

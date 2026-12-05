@@ -171,6 +171,12 @@ impl ChatStateHandle {
         });
     }
 
+    pub fn record_rejected_call_usage(&self, model_id: Option<String>, usage: TokenUsage) {
+        let _ = self
+            .cmd_tx
+            .send(ChatStateCommand::RecordRejectedCallUsage { model_id, usage });
+    }
+
     /// Apply subagent usage; returns false if the actor did not acknowledge.
     pub async fn record_subagent_usage(
         &self,
@@ -534,6 +540,18 @@ impl ChatStateHandle {
             ChatStateCommand::GetSamplingConfig { reply }
         })
         .await
+    }
+
+    pub async fn prepare_aligned_request(
+        &self,
+        items: Vec<ConversationItem>,
+    ) -> Vec<ConversationItem> {
+        let fallback = items.clone();
+        self.query("PrepareAlignedRequest", |reply| {
+            ChatStateCommand::PrepareAlignedRequest { items, reply }
+        })
+        .await
+        .unwrap_or(fallback)
     }
 
     /// Apply the same tool-result prune a turn request uses (`total_tokens` over half the window).

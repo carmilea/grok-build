@@ -126,8 +126,28 @@ fn spawn_agent_local(remote: Option<xai_grok_shell::util::config::RemoteSettings
     let (c2a_a, c2a_b) = tokio::io::duplex(DUPLEX_BUFFER_BYTES);
     let (a2c_a, a2c_b) = tokio::io::duplex(DUPLEX_BUFFER_BYTES);
 
-    let mut agent_config = AgentConfig::default();
+    let mut agent_config = xai_grok_shell::config::load_agent_config_disk_only()
+        .unwrap_or_else(|_| AgentConfig::default());
     agent_config.remote_settings = remote;
+    let raw_config = std::env::var_os("GROK_HOME")
+        .map(|home| std::path::Path::new(&home).join("config.toml"))
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| toml::from_str::<toml::Value>(&text).ok())
+        .unwrap_or_else(|| toml::Value::Table(Default::default()));
+    let remote_settings = agent_config.remote_settings.clone();
+    agent_config.resolve_runtime_fields(&xai_grok_shell::agent::config::RuntimeResolutionContext {
+        raw_config: &raw_config,
+        remote_settings: remote_settings.as_ref(),
+        is_headless: true,
+        cli_subagents: None,
+        cli_web_search_model: None,
+        cli_session_summary_model: None,
+        memory_enabled_override: None,
+        disable_web_search: false,
+        todo_gate: false,
+        laziness_debug_log: None,
+        storage_mode: None,
+    });
     let auth_manager = Arc::new(agent_config.create_auth_manager());
     let (gw_tx, gw_rx) = tokio::sync::mpsc::unbounded_channel();
     let agent = MvpAgent::new(

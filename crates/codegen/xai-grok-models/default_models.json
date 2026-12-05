@@ -75,6 +75,27 @@
           "description": "Quick, fast implementations"
         }
       ]
+    },
+    {
+      "id": "gemini-4-neon",
+      "model": "gemini-4-neon",
+      "model_family": "google",
+      "name": "Gemini 4 Neon",
+      "description": "Google's fast coding and agentic model through Gemini OpenAI compatibility",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "env_key": "GEMINI_API_KEY",
+      "context_window": 1048576,
+      "max_completion_tokens": 65536,
+      "api_backend": "chat_completions",
+      "supports_reasoning_effort": true,
+      "reasoning_effort_server_default": true,
+      "supported_in_api": true,
+      "reasoning_efforts": [
+        { "value": "low", "label": "Low Effort" },
+        { "value": "medium", "label": "Medium Effort" },
+        { "value": "high", "label": "High Effort" },
+        { "value": "xhigh", "label": "Extra High Effort" }
+      ]
     }
   ]
 }

@@ -209,6 +209,7 @@ fn record_client_hooks(
 
 fn call(arguments: Value) -> crate::sampling::types::ToolCallResponse {
     crate::sampling::types::ToolCallResponse {
+        thought_signature: None,
         id: "fixture-call".to_owned(),
         kind: "function".to_owned(),
         function: crate::sampling::types::ToolCallFunction::new("use_tool", arguments.to_string()),

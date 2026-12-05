@@ -478,6 +478,24 @@ pub struct ToolCall {
     pub name: String,
     /// JSON-encoded arguments
     pub arguments: Arc<str>,
+    /// Opaque provider reasoning state attached to this call (Gemini `thoughtSignature`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thought_signature: Option<String>,
+}
+
+impl ToolCall {
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        arguments: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: Arc::<str>::from(id.into()),
+            name: name.into(),
+            arguments: Arc::<str>::from(arguments.into()),
+            thought_signature: None,
+        }
+    }
 }
 
 /// Tool/function definition for the model
@@ -660,6 +678,8 @@ pub struct ConversationRequest {
     pub json_schema: Option<serde_json::Value>,
     /// Sticky routing key for prompt-cache reuse; overrides `x_grok_conv_id` for routing.
     pub prompt_cache_key: Option<String>,
+    /// Optional provider-supported cache retention. `ServerDefault` emits no option.
+    pub prompt_cache_ttl: Option<crate::PromptCacheTtl>,
     /// What the sampler does when the response stops with `Length`.
     pub length_policy: LengthPolicy,
 }
@@ -811,7 +831,10 @@ impl From<Usage> for TokenUsage {
                 .as_ref()
                 .map_or(0, |d| d.reasoning_tokens),
             cached_prompt_tokens,
-            cache_creation_prompt_tokens: 0,
+            cache_creation_prompt_tokens: u
+                .prompt_tokens_details
+                .as_ref()
+                .map_or(0, |d| d.cache_write_tokens),
         }
     }
 }
@@ -2168,6 +2191,7 @@ mod compaction_item_bridge_tests {
             id: "tc1".into(),
             name: "read_file".into(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]);
         assert_eq!(CompactionItem::text(&tool_only), None);
     }
@@ -2178,6 +2202,7 @@ mod compaction_item_bridge_tests {
             id: "tc1".into(),
             name: "read_file".into(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]);
         assert!(CompactionItem::has_tool_requests(&with_tools));
         assert!(!CompactionItem::has_tool_requests(
@@ -2701,6 +2726,7 @@ mod tests {
                 id: "call_1".into(),
                 name: "bash".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             }]),
             ConversationItem::tool_result("call_1", "result"),
             ConversationItem::assistant("Done"),
@@ -3016,6 +3042,7 @@ mod tests {
                     id: "call_1".into(),
                     name: "read_file".to_string(),
                     arguments: format!(r#"{{"target_file":"{worktree}/src/main.rs"}}"#).into(),
+                                    thought_signature: None,
                 },
                 ToolCall {
                     id: "call_2".into(),
@@ -3023,6 +3050,7 @@ mod tests {
                     arguments: format!(
                         r#"{{"file_path":"{worktree}/src/lib.rs","old_string":"foo","new_string":"bar"}}"#
                     ).into(),
+                                    thought_signature: None,
                 },
                 ToolCall {
                     id: "call_3".into(),
@@ -3030,6 +3058,7 @@ mod tests {
                     arguments: format!(
                         r#"{{"command":"cargo test --manifest-path {worktree}/Cargo.toml"}}"#
                     ).into(),
+                                    thought_signature: None,
                 },
             ],
             model_id: None,
@@ -3110,6 +3139,7 @@ mod tests {
                     arguments: format!(
                         r#"{{"file_path":"{worktree}/src/main.rs","old_string":"fn main() {{}}","new_string":"fn main() {{\n    println!(\"Hello\");\n}}"}}"#
                     ).into(),
+                    thought_signature: None,
                 }],
                 model_id: None,
                 model_fingerprint: None,
@@ -3196,6 +3226,7 @@ mod tests {
                     id: "call_1".into(),
                     name: "read_file".to_string(),
                     arguments: format!(r#"{{"target_file":"{root}/src/main.rs"}}"#).into(),
+                    thought_signature: None,
                 }],
                 model_id: None,
                 model_fingerprint: None,
@@ -3313,11 +3344,13 @@ mod tests {
                 id: "call_1".into(),
                 name: "read_file".to_string(),
                 arguments: format!(r#"{{"target_file":"{worktree}/src/main.rs"}}"#).into(),
+                thought_signature: None,
             },
             ToolCall {
                 id: "call_2".into(),
                 name: "grep".to_string(),
                 arguments: format!(r#"{{"pattern":"TODO","path":"{worktree}/src"}}"#).into(),
+                thought_signature: None,
             },
         ])];
 
@@ -3443,6 +3476,7 @@ mod tests {
                 id: "1".into(),
                 name: "read_file".to_string(),
                 arguments: "{}".into(),
+                thought_signature: None,
             }])],
             stop_reason: Some(StopReason::ToolCalls),
             usage: None,
@@ -4334,6 +4368,7 @@ mod tests {
             id: "tc1".into(),
             name: "read_file".into(),
             arguments: "{}".into(),
+            thought_signature: None,
         }]));
         assert!(resp.empty_reason().is_none());
         assert!(!resp.is_empty());
@@ -4370,6 +4405,7 @@ mod tests {
             id: "tc1".into(),
             name: "do_thing".into(),
             arguments: arguments.into(),
+            thought_signature: None,
         };
         let text = length(ConversationItem::assistant("partial"));
         let empty = length(ConversationItem::assistant(""));

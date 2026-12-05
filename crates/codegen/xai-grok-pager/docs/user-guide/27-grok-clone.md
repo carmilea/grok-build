@@ -1,15 +1,15 @@
-# grok clone
+# gz clone
 
-`grok clone` fetches a Git repository into a Grove content store and mounts a
+`gz clone` fetches a Git repository into a Grove content store and mounts a
 projected working tree (NFS on macOS, FUSE on Linux). Each invocation reads
-`GROK_CLONE` / `GROVE_CLONE` in this process, then grok enable-all
+`GROK_CLONE` / `GROVE_CLONE` in this process, then gz enable-all
 (`GROK_GROVE` or `[cli] grove` in `~/.grok/config.toml`), then `[clone] enabled`
 authorize Clone IPC.
 
 This does **not** enable Grove for session / `-w` worktrees. Those use a
 separate gate (`GROK_WORKTREE_TYPE` and `[cli] grove_worktree` in
 `~/.grok/config.toml`; see [Configuration reference](26-config-reference.md)).
-`GROK_WORKTREE_TYPE` and `[cli] grove_worktree` do **not** enable `grok clone`.
+`GROK_WORKTREE_TYPE` and `[cli] grove_worktree` do **not** enable `gz clone`.
 `GROK_CLONE` / `GROVE_CLONE` / `[clone] enabled` do **not** enable session /
 `-w` Grove.
 
@@ -23,11 +23,11 @@ export GROK_GROVE=1
 ```
 
 Specific knobs still win: `GROK_WORKTREE_TYPE=copy` keeps session worktrees on
-copy while clone can stay on; `GROK_CLONE=0` keeps `grok clone` off while
+copy while clone can stay on; `GROK_CLONE=0` keeps `gz clone` off while
 worktrees can stay on.
 
 ```bash
-grok clone <url> [dir] [--branch NAME] [--full-history]
+gz clone <url> [dir] [--branch NAME] [--full-history]
 ```
 
 ## History
@@ -70,12 +70,12 @@ The two are separate worlds:
 
 | World | Covers | Commands | Store |
 |-------|--------|----------|-------|
-| Grok | the model and API | `grok login`, `grok logout` | `~/.grok/auth.json` |
+| Grok | the model and API | `gz login`, `gz logout` | `~/.grok/auth.json` |
 
-`grok clone` never reads `~/.grok/auth.json` for Git. Signing into Grok does not
+`gz clone` never reads `~/.grok/auth.json` for Git. Signing into Grok does not
 give the daemon a credential for the remote, and neither does
 `[clone] enabled = true`: that flag is a **product gate** deciding whether
-`grok clone` runs at all, not authorization for GitHub.
+`gz clone` runs at all, not authorization for GitHub.
 
 When Grove classifies a failure as a credential problem, the clone prints the
 class and the commands that own it, without the remote URL:

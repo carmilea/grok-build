@@ -165,6 +165,7 @@ async fn pre_tool_use_resolves_meta_dispatch_tool_name_end_to_end() {
             spawn_deny_responder(gateway_rx, "nope");
 
             let call = ToolCallResponse {
+                thought_signature: None,
                 id: "call_1".to_string(),
                 kind: "function".to_string(),
                 function: crate::sampling::types::ToolCallFunction::new(
@@ -241,6 +242,7 @@ async fn subagent_inherits_parent_pre_tool_use_client_hook() {
             });
 
             let call = ToolCallResponse {
+                thought_signature: None,
                 id: "call_1".to_string(),
                 kind: "function".to_string(),
                 function: crate::sampling::types::ToolCallFunction::new(
@@ -327,6 +329,7 @@ async fn pre_tool_use_slow_callback_does_not_starve_a_deny() {
             });
 
             let call = ToolCallResponse {
+                thought_signature: None,
                 id: "call_1".to_string(),
                 kind: "function".to_string(),
                 function: crate::sampling::types::ToolCallFunction::new(
@@ -384,6 +387,7 @@ async fn post_tool_use_and_failure_never_double_fire() {
             *actor.client_hooks.borrow_mut() = client_hooks;
 
             let todo_call = |id: &str| crate::sampling::types::ToolCallResponse {
+                thought_signature: None,
                 id: id.to_string(),
                 kind: "function".to_string(),
                 function: crate::sampling::types::ToolCallFunction::new(
@@ -611,7 +615,7 @@ async fn mcp_error_result_fires_only_failure_and_delivers_original_output() {
                 )
                 .expect("bind_local_session must succeed");
 
-            let call = crate::sampling::types::ToolCallResponse {
+            let call = crate::sampling::types::ToolCallResponse { thought_signature: None,
                 id: "call_mcp_err".to_string(),
                 kind: "function".to_string(),
                 function: crate::sampling::types::ToolCallFunction::new("mock_error_tool", "{}"),
@@ -664,7 +668,7 @@ async fn post_tool_use_failure_additional_context_reaches_model() {
             );
 
             // todo_write before a bound workspace fails to dispatch (Err arm).
-            let failing_call = crate::sampling::types::ToolCallResponse {
+            let failing_call = crate::sampling::types::ToolCallResponse { thought_signature: None,
                 id: "call_err".to_string(),
                 kind: "function".to_string(),
                 function: crate::sampling::types::ToolCallFunction::new(
@@ -714,6 +718,7 @@ async fn pre_tool_use_deny_feeds_reason_back_and_continues_turn() {
             spawn_deny_responder(gateway_rx, "use read_file instead");
 
             let call = ToolCallResponse {
+                thought_signature: None,
                 id: "call_1".to_string(),
                 kind: "function".to_string(),
                 function: crate::sampling::types::ToolCallFunction::new(

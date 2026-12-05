@@ -114,6 +114,16 @@ pub enum ChatStateCommand {
         cost_usd_ticks: Option<i64>,
     },
 
+    RecordRejectedCallUsage {
+        model_id: Option<String>,
+        usage: TokenUsage,
+    },
+
+    PrepareAlignedRequest {
+        items: Vec<ConversationItem>,
+        reply: oneshot::Sender<Vec<ConversationItem>>,
+    },
+
     /// Subagent usage into session (and prompt when attributable). Replies when applied.
     RecordSubagentUsage {
         by_model: Vec<(String, crate::usage::UsageTotals)>,

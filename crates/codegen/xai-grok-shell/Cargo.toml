@@ -343,6 +343,11 @@ required-features = ["test-support"]
 name = "tool_call_trace_off"
 required-features = ["test-support"]
 
+[[test]]
+name = "subagent_provider_policy"
+path = "tests/subagent_provider_policy.rs"
+required-features = ["test-support"]
+
 [lints]
 workspace = true
 [build-dependencies]

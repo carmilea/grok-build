@@ -17,6 +17,7 @@ async fn pending_linear_actor(strategy: McpInitStrategy) -> SessionActor {
 
 async fn prepare(a: &SessionActor, id: &str, tool: &str) -> Result<PreparedToolCall, ToolLoop> {
     let call = crate::sampling::types::ToolCallResponse {
+        thought_signature: None,
         id: id.to_string(),
         kind: "function".to_string(),
         function: crate::sampling::types::ToolCallFunction::new(tool, "{}".to_string()),

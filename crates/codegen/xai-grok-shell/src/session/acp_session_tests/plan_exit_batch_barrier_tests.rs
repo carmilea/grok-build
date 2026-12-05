@@ -16,6 +16,7 @@ fn ext_response(outcome: &str) -> Arc<serde_json::value::RawValue> {
 
 fn search_replace_plan(id: &str, plan_path: &str) -> ToolCallResponse {
     ToolCallResponse {
+        thought_signature: None,
         id: id.to_string(),
         kind: "function".to_string(),
         function: crate::sampling::types::ToolCallFunction::new(
@@ -32,6 +33,7 @@ fn search_replace_plan(id: &str, plan_path: &str) -> ToolCallResponse {
 
 fn exit_plan_mode_call(id: &str) -> ToolCallResponse {
     ToolCallResponse {
+        thought_signature: None,
         id: id.to_string(),
         kind: "function".to_string(),
         function: crate::sampling::types::ToolCallFunction::new("exit_plan_mode", "{}"),
@@ -183,6 +185,7 @@ async fn mixed_exit_then_write_snapshot_sees_new_plan() {
 
 fn bash_call(id: &str) -> ToolCallResponse {
     ToolCallResponse {
+        thought_signature: None,
         id: id.to_string(),
         kind: "function".to_string(),
         function: crate::sampling::types::ToolCallFunction::new(

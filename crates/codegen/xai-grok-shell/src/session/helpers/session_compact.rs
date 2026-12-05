@@ -498,6 +498,9 @@ pub(crate) async fn generate_session_compact(
             }
 
             let sid = session_id.to_string();
+            if sampling_config.prompt_cache.enabled {
+                message = message.with_prompt_cache(&sid, sampling_config.prompt_cache.ttl);
+            }
             message.x_grok_conv_id = Some(sid.clone());
             message.x_grok_req_id = Some(format!("xai-compact-{}", uuid::Uuid::new_v4()));
             message.x_grok_session_id = Some(sid);

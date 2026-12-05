@@ -1784,6 +1784,7 @@ mod tool_meta_stamp_tests {
     use xai_grok_workspace::permission::PermissionCommand;
     fn read_file_call() -> crate::sampling::types::ToolCallResponse {
         crate::sampling::types::ToolCallResponse {
+            thought_signature: None,
             id: "call-stamp-1".to_string(),
             kind: "function".to_string(),
             function: crate::sampling::types::ToolCallFunction {

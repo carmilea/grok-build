@@ -390,6 +390,7 @@ impl From<crate::messages::MessagesResponse> for ConversationItem {
                         arguments: Arc::<str>::from(
                             serde_json::to_string(&input).unwrap_or_default(),
                         ),
+                        thought_signature: None,
                     });
                 }
                 // Thinking is dropped; see the doc comment above

@@ -758,6 +758,8 @@ mod tests {
             hidden: Some(false),
             supported_in_api: Some(true),
             reasoning_effort: Some(ReasoningEffort::High),
+            prompt_cache_key: Some(true),
+            prompt_cache_ttl: Some(xai_grok_sampling_types::PromptCacheTtl::OneHour),
             supports_reasoning_effort: Some(true),
             reasoning_efforts: vec![ReasoningEffortOption {
                 id: "deep".to_string(),

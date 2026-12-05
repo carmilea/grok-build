@@ -345,6 +345,7 @@ mod tests {
                 id: "call-1".into(),
                 name: "read_file".into(),
                 arguments: r#"{"target_file":"image.png"}"#.into(),
+                thought_signature: None,
             }]),
             ConversationItem::tool_result_with_images(
                 "call-1",
@@ -363,6 +364,7 @@ mod tests {
                 id: "call-2".into(),
                 name: "read_file".into(),
                 arguments: r#"{"target_file":"new.png"}"#.into(),
+                thought_signature: None,
             }]),
             ConversationItem::tool_result_with_images(
                 "call-2",

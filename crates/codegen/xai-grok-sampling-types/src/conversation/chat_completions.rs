@@ -41,6 +41,7 @@ impl From<ChatRequestMessage> for ConversationItem {
                         id: Arc::<str>::from(tc.id.unwrap_or_default()),
                         name: tc.function.name,
                         arguments: Arc::<str>::from(tc.function.arguments),
+                        thought_signature: tc.thought_signature,
                     })
                     .collect();
 
@@ -122,6 +123,7 @@ pub fn conversation_item_to_chat_message(item: ConversationItem) -> ChatRequestM
                     let arguments = sanitize_tool_arguments(&tc.id, &tc.name, tc.arguments.clone());
                     ToolCallRequest::function(tc.name, arguments.as_ref().to_owned())
                         .with_id(tc.id.as_ref().to_owned())
+                        .with_thought_signature(tc.thought_signature)
                 })
                 .collect();
 
@@ -229,6 +231,7 @@ impl From<ChatResponseMessage> for ConversationItem {
                 id: Arc::<str>::from(tc.id),
                 name: tc.function.name,
                 arguments: Arc::<str>::from(tc.function.arguments),
+                thought_signature: tc.thought_signature,
             })
             .collect();
 
@@ -294,6 +297,15 @@ impl From<ConversationRequest> for ChatCompletionRequest {
             search_parameters: None,
             response_format,
             reasoning_effort: req.reasoning_effort,
+            prompt_cache_key: req
+                .prompt_cache_key
+                .map(|key| crate::normalize_prompt_cache_key(&key)),
+            prompt_cache_options: req.prompt_cache_ttl.and_then(|ttl| {
+                ttl.as_wire_str().map(|ttl| crate::PromptCacheOptions {
+                    mode: "implicit".to_owned(),
+                    ttl: ttl.to_owned(),
+                })
+            }),
             x_grok_conv_id: req.x_grok_conv_id,
             x_grok_req_id: req.x_grok_req_id,
             x_grok_session_id: req.x_grok_session_id,

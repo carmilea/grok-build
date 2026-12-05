@@ -1,0 +1,4 @@
+#!/usr/bin/env node
+// Grokzilla's primary npm entry point.
+process.env.GROKZILLA_BIN_NAME = 'gz';
+require('./grok-bootstrap.js');
