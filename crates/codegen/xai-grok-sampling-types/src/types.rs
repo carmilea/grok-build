@@ -1242,6 +1242,9 @@ pub struct SamplingConfig {
     /// Which API backend to use for this model
     #[serde(default)]
     pub api_backend: ApiBackend,
+    /// Provider conventions carried with the live sampling configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behavior: Option<crate::ResolvedBehavior>,
     /// Extra headers to send with requests (e.g., for bring-your-own-key (BYOK) scenarios).
     #[serde(default, skip_serializing_if = "indexmap::IndexMap::is_empty")]
     pub extra_headers: indexmap::IndexMap<String, String>,
@@ -1286,6 +1289,7 @@ impl Default for SamplingConfig {
             max_retries: None,
             rate_limit_retry_threshold: None,
             api_backend: ApiBackend::default(),
+            behavior: None,
             extra_headers: indexmap::IndexMap::new(),
             conversation_group_id: None,
             query_params: indexmap::IndexMap::new(),

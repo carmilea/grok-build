@@ -46,6 +46,9 @@ pub struct SamplerConfig {
     pub temperature: Option<f32>,
     pub top_p: Option<f32>,
     pub api_backend: ApiBackend,
+    /// Resolved provider conventions. `api_backend` remains authoritative for transport selection.
+    #[serde(default)]
+    pub behavior: Option<xai_grok_sampling_types::ResolvedBehavior>,
     #[serde(default)]
     pub auth_scheme: AuthScheme,
     #[serde(default)]
@@ -138,6 +141,7 @@ impl Default for SamplerConfig {
             temperature: None,
             top_p: None,
             api_backend: ApiBackend::default(),
+            behavior: None,
             auth_scheme: AuthScheme::default(),
             request_compression: RequestCompression::default(),
             extra_headers: IndexMap::new(),

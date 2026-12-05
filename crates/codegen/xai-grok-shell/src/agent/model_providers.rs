@@ -28,6 +28,8 @@ pub struct ModelProviderConfig {
     pub prompt_cache_key: Option<bool>,
     pub prompt_cache_ttl: Option<PromptCacheTtl>,
     pub reasoning_effort: Option<ReasoningEffort>,
+    /// Explicit behavior id; detector defaults never override it.
+    pub behavior: Option<String>,
 }
 
 pub(crate) fn model_provider_auth_name(provider_id: &str) -> String {
@@ -197,6 +199,7 @@ impl ConfigModelOverride {
             prompt_cache_key,
             prompt_cache_ttl,
             reasoning_effort,
+            behavior,
         } = provider;
 
         let mut merged = self.clone();
@@ -208,6 +211,7 @@ impl ConfigModelOverride {
         merged.prompt_cache_key = merged.prompt_cache_key.or(*prompt_cache_key);
         merged.prompt_cache_ttl = merged.prompt_cache_ttl.or(*prompt_cache_ttl);
         merged.reasoning_effort = merged.reasoning_effort.or(*reasoning_effort);
+        merged.behavior = merged.behavior.or_else(|| behavior.clone());
         // Inherited wholesale only when the model sets none of its own.
         if merged.context_window.is_none() && merged.context_windows.is_none() {
             merged.context_window = *context_window;
@@ -352,6 +356,99 @@ mod tests {
     }
 
     #[test]
+    fn explicit_behavior_and_overrides_reach_the_wire_without_changing_backend_or_policy() {
+        let raw_config: toml::Value = toml::from_str(
+            r#"
+            [behaviors.local]
+            inherits = "openai-responses"
+            harness = "full"
+
+            [model_providers.gateway]
+            base_url = "https://gateway.example/v1"
+            api_backend = "chat_completions"
+            behavior = "local"
+            prompt_cache_key = true
+            prompt_cache_ttl = "1h"
+            reasoning_effort = "high"
+
+            [model.explicit]
+            model = "custom-model"
+            model_provider = "gateway"
+            context_window = 200000
+            behavior_overrides = { harness = "lean", session_tree = "off" }
+
+            [modes.review]
+            behavior = { nudge_policy = "full" }
+            "#,
+        )
+        .unwrap();
+        let mut cfg = Config::new_from_toml_cfg(&raw_config).unwrap();
+        cfg.default_mode = Some("review".to_owned());
+        let resolved = resolve_model_list(&cfg, None);
+        let model = resolved.get("explicit").unwrap();
+        let behavior = model.info.resolved_behavior.as_ref().unwrap();
+        assert_eq!(behavior.id, "local");
+        assert_eq!(behavior.harness, crate::sampling::HarnessWeight::Lean);
+        assert_eq!(behavior.session_tree, crate::sampling::SessionTreeMode::Off);
+        assert_eq!(
+            behavior.loop_policy.nudge_policy,
+            crate::sampling::NudgePolicy::Full
+        );
+        let sampling = sampling_config_for_model(
+            model,
+            resolve_credentials(model, None),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(
+            sampling.api_backend,
+            crate::sampling::ApiBackend::ChatCompletions
+        );
+        assert!(sampling.prompt_cache.enabled);
+        assert_eq!(
+            sampling.prompt_cache.ttl,
+            Some(crate::sampling::PromptCacheTtl::OneHour)
+        );
+        assert_eq!(
+            sampling.reasoning_effort,
+            Some(crate::sampling::ReasoningEffort::High)
+        );
+        assert_eq!(sampling.behavior, Some(behavior.clone()));
+    }
+
+    #[test]
+    fn model_behavior_wins_over_provider_and_detector_defaults() {
+        let raw_config: toml::Value = toml::from_str(
+            r#"
+            [model_providers.moonshot]
+            base_url = "https://api.moonshot.ai/v1"
+            behavior = "generic-chat"
+
+            [model.kimi]
+            model = "kimi-k3"
+            model_provider = "moonshot"
+            behavior = "h2ogpte"
+            "#,
+        )
+        .unwrap();
+        let cfg = Config::new_from_toml_cfg(&raw_config).unwrap();
+        let resolved = resolve_model_list(&cfg, None);
+        assert_eq!(
+            resolved
+                .get("kimi")
+                .unwrap()
+                .info
+                .resolved_behavior
+                .as_ref()
+                .unwrap()
+                .id,
+            "h2ogpte"
+        );
+    }
+
+    #[test]
     fn neon_openai_profile_has_safe_model_limits_and_parameters() {
         let raw_config: toml::Value = toml::from_str(
             r#"
@@ -402,6 +499,7 @@ mod tests {
         let cfg = Config::new_from_toml_cfg(&raw_config).unwrap();
         let resolved = resolve_model_list(&cfg, None);
         let direct = resolved.get("direct-api").unwrap();
+        assert_eq!(direct.info.resolved_behavior.as_ref().unwrap().id, "kimi");
         let direct_sampling = sampling_config_for_model(
             direct,
             resolve_credentials(direct, None),
@@ -416,6 +514,10 @@ mod tests {
             Some(crate::sampling::ReasoningEffort::Low)
         );
         let gateway = resolved.get("gateway-api").unwrap();
+        assert_eq!(
+            gateway.info.resolved_behavior.as_ref().unwrap().id,
+            "generic-chat"
+        );
         let gateway_sampling = sampling_config_for_model(
             gateway,
             resolve_credentials(gateway, None),

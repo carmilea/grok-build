@@ -135,6 +135,37 @@ fn divergent_legacy_roles_retain_models_efforts_and_goal_harnesses() {
 }
 
 #[test]
+fn behavior_cycles_and_unknown_model_parents_fail_config_load() {
+    let cyclic: toml::Value = toml::from_str(
+        r#"
+        [behaviors.a]
+        inherits = "b"
+        [behaviors.b]
+        inherits = "a"
+        "#,
+    )
+    .unwrap();
+    assert!(
+        Config::new_from_toml_cfg(&cyclic)
+            .unwrap_err()
+            .contains("cycle")
+    );
+
+    let unknown: toml::Value = toml::from_str(
+        r#"
+        [model.bad]
+        behavior = "missing"
+        "#,
+    )
+    .unwrap();
+    assert!(
+        Config::new_from_toml_cfg(&unknown)
+            .unwrap_err()
+            .contains("model.bad.behavior")
+    );
+}
+
+#[test]
 fn cli_primary_overrides_mode_and_legacy_configuration() {
     let raw: toml::Value = toml::from_str(
         r#"

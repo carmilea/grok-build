@@ -2,6 +2,9 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use xai_grok_sampling_types::ReasoningEffort;
+pub use xai_grok_sampling_types::{
+    BehaviorConfig, ModelSwitchConfig, ModelSwitchReasoning, ReasoningReplayClass, ResolvedBehavior,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -168,69 +171,6 @@ impl RolesConfig {
         }
         merged
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ReasoningReplayClass {
-    Signed,
-    Encrypted,
-    VisibleRequired,
-    VisibleIgnored,
-    VisibleForbidden,
-    None,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ModelSwitchReasoning {
-    Drop,
-    Note,
-    Text,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ModelSwitchConfig {
-    pub reasoning: ModelSwitchReasoning,
-    pub note_max_tokens: u32,
-}
-
-impl Default for ModelSwitchConfig {
-    fn default() -> Self {
-        Self {
-            reasoning: ModelSwitchReasoning::Note,
-            note_max_tokens: 400,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct BehaviorConfig {
-    pub inherits: Option<String>,
-    pub transport: Option<String>,
-    pub reasoning_replay: Option<ReasoningReplayClass>,
-    pub cache_mechanism: Option<String>,
-    pub tool_call_pairing: Option<String>,
-    pub server_side_compaction: Option<bool>,
-    pub omit_sampling_parameters: Option<Vec<String>>,
-    pub request_size_limit: Option<u64>,
-    pub edit_format: Option<String>,
-    pub shell_tool_shape: Option<String>,
-    pub parallel_tool_calls: Option<bool>,
-    pub plan_tool: Option<bool>,
-    pub system_prompt_template: Option<String>,
-    pub verbosity: Option<String>,
-    pub planning_instructions: Option<bool>,
-    pub nudge_policy: Option<String>,
-    pub empty_response_retry_bound: Option<u32>,
-    pub effort_levels: Option<Vec<ReasoningEffort>>,
-    pub default_effort: Option<ReasoningEffort>,
-    pub harness: Option<String>,
-    pub session_tree: Option<String>,
-    pub mid_turn_input: Option<String>,
-    pub model_switch: Option<ModelSwitchConfig>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -443,6 +383,7 @@ pub struct ResolvedProfile {
     pub roles: BTreeMap<ModelRole, ResolvedRole>,
     pub assignments: RolesConfig,
     pub behavior: Option<String>,
+    pub behavior_override: Option<BehaviorConfig>,
     pub compaction: Option<String>,
     pub memory: bool,
     pub outside_voice: Option<String>,
@@ -456,6 +397,8 @@ pub enum ProfileError {
     InheritanceCycle { kind: &'static str, chain: String },
     #[error("{kind} `{name}` has an empty inheritance parent")]
     EmptyParent { kind: &'static str, name: String },
+    #[error("invalid mode behavior override: {0}")]
+    InvalidBehaviorOverride(String),
 }
 
 fn inheritance_chain<T>(
@@ -582,10 +525,46 @@ impl ResolvedProfile {
             .and_then(toml::Value::as_str)
             .map(str::to_owned);
         if let Some(behavior) = behavior.as_deref() {
-            inheritance_chain(behaviors, behavior, "behavior", |behavior| {
-                behavior.inherits.as_deref()
-            })?;
+            xai_grok_sampling_types::behavior_inheritance_chain(behaviors, behavior).map_err(
+                |error| match error {
+                    xai_grok_sampling_types::BehaviorResolutionError::UnknownEntry(name) => {
+                        ProfileError::UnknownEntry {
+                            kind: "behavior",
+                            name,
+                        }
+                    }
+                    xai_grok_sampling_types::BehaviorResolutionError::InheritanceCycle(chain) => {
+                        ProfileError::InheritanceCycle {
+                            kind: "behavior",
+                            chain,
+                        }
+                    }
+                    xai_grok_sampling_types::BehaviorResolutionError::EmptyParent(name) => {
+                        ProfileError::EmptyParent {
+                            kind: "behavior",
+                            name,
+                        }
+                    }
+                },
+            )?;
         }
+        let behavior_override = if resolved_mode.behavior.is_empty() {
+            None
+        } else {
+            let table = resolved_mode
+                .behavior
+                .iter()
+                .filter(|(key, _)| key.as_str() != "id")
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect();
+            Some(
+                toml::Value::Table(table)
+                    .try_into()
+                    .map_err(|error: toml::de::Error| {
+                        ProfileError::InvalidBehaviorOverride(error.to_string())
+                    })?,
+            )
+        };
         Ok(Self {
             mode: mode_name.map(str::to_owned),
             compaction: overrides
@@ -599,6 +578,7 @@ impl ResolvedProfile {
             roles: resolved_roles,
             assignments: effective_roles,
             behavior,
+            behavior_override,
         })
     }
 

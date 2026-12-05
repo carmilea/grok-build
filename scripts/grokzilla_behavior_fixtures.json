@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "responses-replay-and-pairing",
+      "behavior": "openai-responses",
+      "transport": "responses",
+      "reasoning_replay": "encrypted",
+      "cache_mechanism": "key",
+      "tool_calls": ["call_1", "call_2"],
+      "tool_results": ["call_1", "call_2"],
+      "replayed_reasoning": ["encrypted:reasoning_1"],
+      "expected_reasoning": ["encrypted:reasoning_1"],
+      "usage": {"input_tokens": 1200, "output_tokens": 240, "cache_read_tokens": 800, "cache_write_tokens": 400, "wall_time_ms": 1250}
+    },
+    {
+      "id": "messages-signed-replay",
+      "behavior": "anthropic",
+      "transport": "messages",
+      "reasoning_replay": "signed",
+      "cache_mechanism": "breakpoints",
+      "tool_calls": ["toolu_1"],
+      "tool_results": ["toolu_1"],
+      "replayed_reasoning": ["signed:thinking_1:signature_1"],
+      "expected_reasoning": ["signed:thinking_1:signature_1"],
+      "usage": {"input_tokens": 1000, "output_tokens": 180, "cache_read_tokens": 600, "cache_write_tokens": 400, "wall_time_ms": 1100}
+    },
+    {
+      "id": "kimi-visible-reasoning-required",
+      "behavior": "kimi",
+      "transport": "chat_completions",
+      "reasoning_replay": "visible_required",
+      "cache_mechanism": "key",
+      "tool_calls": ["call_kimi"],
+      "tool_results": ["call_kimi"],
+      "replayed_reasoning": ["visible:decision"],
+      "expected_reasoning": ["visible:decision"],
+      "usage": {"input_tokens": 900, "output_tokens": 160, "cache_read_tokens": 500, "cache_write_tokens": 300, "wall_time_ms": 950}
+    },
+    {
+      "id": "deepseek-visible-reasoning-not-replayed",
+      "behavior": "deepseek",
+      "transport": "chat_completions",
+      "reasoning_replay": "visible_forbidden",
+      "cache_mechanism": "implicit",
+      "tool_calls": ["call_deepseek"],
+      "tool_results": ["call_deepseek"],
+      "replayed_reasoning": [],
+      "expected_reasoning": [],
+      "usage": {"input_tokens": 850, "output_tokens": 150, "cache_read_tokens": 0, "cache_write_tokens": 0, "wall_time_ms": 900}
+    },
+    {
+      "id": "xai-encrypted-replay",
+      "behavior": "xai-responses",
+      "transport": "responses",
+      "reasoning_replay": "encrypted",
+      "cache_mechanism": "implicit",
+      "tool_calls": ["call_xai"],
+      "tool_results": ["call_xai"],
+      "replayed_reasoning": ["encrypted:xai_1"],
+      "expected_reasoning": ["encrypted:xai_1"],
+      "usage": {"input_tokens": 1100, "output_tokens": 220, "cache_read_tokens": 700, "cache_write_tokens": 300, "wall_time_ms": 1000}
+    },
+    {
+      "id": "generic-chat-no-reasoning",
+      "behavior": "generic-chat",
+      "transport": "chat_completions",
+      "reasoning_replay": "none",
+      "cache_mechanism": "implicit",
+      "tool_calls": ["call_generic"],
+      "tool_results": ["call_generic"],
+      "replayed_reasoning": [],
+      "expected_reasoning": [],
+      "usage": {"input_tokens": 700, "output_tokens": 120, "cache_read_tokens": 0, "cache_write_tokens": 0, "wall_time_ms": 800}
+    },
+    {
+      "id": "gemini-visible-reasoning-ignored",
+      "behavior": "gemini-openai",
+      "transport": "chat_completions",
+      "reasoning_replay": "visible_ignored",
+      "cache_mechanism": "implicit",
+      "tool_calls": ["call_gemini"],
+      "tool_results": ["call_gemini"],
+      "replayed_reasoning": [],
+      "expected_reasoning": [],
+      "usage": {"input_tokens": 950, "output_tokens": 170, "cache_read_tokens": 0, "cache_write_tokens": 0, "wall_time_ms": 1000}
+    },
+    {
+      "id": "h2ogpte-no-reasoning-parameters",
+      "behavior": "h2ogpte",
+      "transport": "chat_completions",
+      "reasoning_replay": "none",
+      "cache_mechanism": "implicit",
+      "tool_calls": ["call_h2o"],
+      "tool_results": ["call_h2o"],
+      "replayed_reasoning": [],
+      "expected_reasoning": [],
+      "usage": {"input_tokens": 750, "output_tokens": 130, "cache_read_tokens": 0, "cache_write_tokens": 0, "wall_time_ms": 850}
+    }
+  ]
+}

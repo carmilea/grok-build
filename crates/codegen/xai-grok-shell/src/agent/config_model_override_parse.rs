@@ -774,6 +774,11 @@ mod tests {
             show_model_fingerprint: Some(true),
             stream_tool_calls: Some(false),
             reasoning_summary: Some(ReasoningSummary::None),
+            behavior: Some("anthropic".into()),
+            behavior_overrides: crate::agent::profile::BehaviorConfig {
+                harness: Some(xai_grok_sampling_types::HarnessWeight::Lean),
+                ..crate::agent::profile::BehaviorConfig::default()
+            },
         }
     }
 

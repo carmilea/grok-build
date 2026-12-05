@@ -1522,6 +1522,52 @@ impl Config {
         )
     }
 
+    /// Resolve provider conventions with mode fields above model fields above the selected behavior.
+    pub fn resolve_behavior_for(
+        &self,
+        model: &ModelEntry,
+    ) -> Result<super::profile::ResolvedBehavior, super::profile::ProfileError> {
+        let info = &model.info;
+        let profile = self.resolve_profile()?;
+        let policy_url = model.api_base_url.as_deref().unwrap_or(&info.base_url);
+        let detected = xai_grok_sampling_types::default_behavior_id(
+            policy_url,
+            &info.model,
+            &info.api_backend,
+        );
+        let id = profile
+            .behavior
+            .as_deref()
+            .or(info.behavior.as_deref())
+            .unwrap_or(detected);
+        xai_grok_sampling_types::resolve_behavior(
+            &self.behaviors,
+            id,
+            Some(&info.behavior_overrides),
+            profile.behavior_override.as_ref(),
+        )
+        .map_err(|error| match error {
+            xai_grok_sampling_types::BehaviorResolutionError::UnknownEntry(name) => {
+                super::profile::ProfileError::UnknownEntry {
+                    kind: "behavior",
+                    name,
+                }
+            }
+            xai_grok_sampling_types::BehaviorResolutionError::InheritanceCycle(chain) => {
+                super::profile::ProfileError::InheritanceCycle {
+                    kind: "behavior",
+                    chain,
+                }
+            }
+            xai_grok_sampling_types::BehaviorResolutionError::EmptyParent(name) => {
+                super::profile::ProfileError::EmptyParent {
+                    kind: "behavior",
+                    name,
+                }
+            }
+        })
+    }
+
     /// Reject invalid glob patterns in the model-filter lists at config load, so a typo fails loudly instead of silently changing availability.
     pub(crate) fn validate_model_filters(&self) -> Result<(), String> {
         for (field, list) in [
@@ -1796,6 +1842,23 @@ impl Config {
         config.session_summary_model = model_overrides.session_summary;
         config.image_description_model = model_overrides.image_description;
         config.prompt_suggest_model_pin = model_overrides.prompt_suggestion;
+        xai_grok_sampling_types::validate_behaviors(&config.behaviors)
+            .map_err(|error| error.to_string())?;
+        for (model_id, model) in &config.config_models {
+            if let Some(behavior) = model.behavior.as_deref() {
+                xai_grok_sampling_types::behavior_inheritance_chain(&config.behaviors, behavior)
+                    .map_err(|error| format!("model.{model_id}.behavior: {error}"))?;
+            }
+        }
+        for (provider_id, provider) in &config.model_providers {
+            if let Some(behavior) = provider.behavior.as_deref() {
+                xai_grok_sampling_types::behavior_inheritance_chain(&config.behaviors, behavior)
+                    .map_err(|error| format!("model_providers.{provider_id}.behavior: {error}"))?;
+            }
+        }
+        config
+            .resolve_profile()
+            .map_err(|error| error.to_string())?;
         config.apply_env_overrides();
         Ok(config)
     }
@@ -3130,6 +3193,11 @@ pub(crate) fn resolve_model_list(
             explicit_menu_keys.insert(key.as_str());
         }
         let mut entry = effective.apply(key, base, &cfg.endpoints);
+        let behavior = cfg
+            .resolve_behavior_for(&entry)
+            .expect("configuration validation rejects invalid behavior selections");
+        entry.info.behavior = Some(behavior.id.clone());
+        entry.info.resolved_behavior = Some(behavior);
         let session_bearer_unsafe = !crate::util::is_xai_api_bearer_url(&entry.info.base_url)
             || entry
                 .api_base_url
@@ -3154,6 +3222,15 @@ pub(crate) fn resolve_model_list(
             "config model override applied"
         );
         resolved.insert(key.clone(), entry);
+    }
+    for entry in resolved.values_mut() {
+        if entry.info.resolved_behavior.is_none() {
+            let behavior = cfg
+                .resolve_behavior_for(&entry)
+                .expect("configuration validation rejects invalid behavior selections");
+            entry.info.behavior = Some(behavior.id.clone());
+            entry.info.resolved_behavior = Some(behavior);
+        }
     }
     for (key, entry) in resolved.iter_mut() {
         if let Some(ref mut provider) = entry.auth_provider {
@@ -3762,6 +3839,10 @@ pub struct ConfigModelOverride {
     pub show_model_fingerprint: Option<bool>,
     pub stream_tool_calls: Option<bool>,
     pub reasoning_summary: Option<ReasoningSummary>,
+    /// Explicit behavior id; takes precedence over provider and detector defaults.
+    pub behavior: Option<String>,
+    /// Per-model behavior fields, applied before active-mode behavior fields.
+    pub behavior_overrides: super::profile::BehaviorConfig,
 }
 impl ConfigModelOverride {
     pub(crate) fn apply(
@@ -3896,6 +3977,13 @@ impl ConfigModelOverride {
         if self.reasoning_summary.is_some() {
             entry.info.reasoning_summary = self.reasoning_summary;
         }
+        if self.behavior.is_some() {
+            entry.info.behavior.clone_from(&self.behavior);
+        }
+        entry
+            .info
+            .behavior_overrides
+            .clone_from(&self.behavior_overrides);
         if self.api_key.is_some() {
             entry.api_key.clone_from(&self.api_key);
         }
@@ -3962,6 +4050,11 @@ fn apply_direct_provider_defaults(entry: &mut ModelEntry, configured: &ConfigMod
                 ReasoningEffort::Max,
             ]);
         }
+    } else if xai_grok_sampling_types::direct_kimi_policy(&entry.info.base_url, &entry.info.model)
+        .is_some()
+    {
+        // A direct session URL may still route API-key traffic elsewhere; sampling clears these defaults on that route.
+        entry.info.automatic_kimi_defaults = configured.reasoning_effort.is_none();
     }
 
     if is_neon_openai(policy_url, &entry.info.model) {
@@ -4081,6 +4174,13 @@ pub struct ModelInfo {
     /// Responses API `reasoning.summary` override; `None` keeps the request builder's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_summary: Option<ReasoningSummary>,
+    /// Explicit provider/model behavior id, or the detector-selected default after resolution.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behavior: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub behavior_overrides: super::profile::BehaviorConfig,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_behavior: Option<super::profile::ResolvedBehavior>,
     /// Per-model Layer-3 LazinessDetector configuration. Defaults to the all-disabled state.
     /// The feature is per-model opt-in, with a second-step `max_nudges_per_session > 0` opt-in for actually injecting nudges.
     /// See [`LazinessDetectorPerModelConfig`].
@@ -4142,6 +4242,9 @@ impl ModelInfo {
             show_model_fingerprint: false,
             stream_tool_calls: None,
             reasoning_summary: None,
+            behavior: None,
+            behavior_overrides: super::profile::BehaviorConfig::default(),
+            resolved_behavior: None,
             laziness_detector: LazinessDetectorPerModelConfig::default(),
         }
     }
@@ -4190,6 +4293,9 @@ impl ModelInfo {
             show_model_fingerprint: entry.show_model_fingerprint,
             stream_tool_calls: entry.stream_tool_calls,
             reasoning_summary: entry.reasoning_summary,
+            behavior: None,
+            behavior_overrides: super::profile::BehaviorConfig::default(),
+            resolved_behavior: None,
             laziness_detector: entry.laziness_detector.clone(),
         }
     }
@@ -4912,6 +5018,17 @@ pub(crate) fn resolve_aux_model_sampling_config(
                 show_model_fingerprint: false,
                 stream_tool_calls: None,
                 reasoning_summary: None,
+                behavior: Some("xai-responses".to_owned()),
+                behavior_overrides: super::profile::BehaviorConfig::default(),
+                resolved_behavior: Some(
+                    xai_grok_sampling_types::resolve_behavior(
+                        &IndexMap::new(),
+                        "xai-responses",
+                        None,
+                        None,
+                    )
+                    .expect("built-in xAI behavior"),
+                ),
                 laziness_detector: LazinessDetectorPerModelConfig::default(),
             },
             mtls_cert_dir: None,
@@ -5137,6 +5254,7 @@ pub(crate) fn sampling_config_for_model(
         temperature,
         top_p,
         api_backend,
+        behavior: info.resolved_behavior.clone(),
         auth_scheme: credentials.auth_scheme,
         request_compression,
         extra_headers,
@@ -5146,6 +5264,12 @@ pub(crate) fn sampling_config_for_model(
         context_window: info.context_window.get(),
         max_request_bytes: Some(
             info.max_request_bytes
+                .or_else(|| {
+                    info.resolved_behavior
+                        .as_ref()
+                        .and_then(|behavior| behavior.wire.request_size_limit)
+                        .and_then(NonZeroU64::new)
+                })
                 .unwrap_or_else(|| info.api_backend.default_max_request_bytes()),
         ),
         client_version,
@@ -5248,6 +5372,17 @@ fn resolve_hidden_default_web_search_sampling_config(
             show_model_fingerprint: false,
             stream_tool_calls: None,
             reasoning_summary: None,
+            behavior: Some("xai-responses".to_owned()),
+            behavior_overrides: super::profile::BehaviorConfig::default(),
+            resolved_behavior: Some(
+                xai_grok_sampling_types::resolve_behavior(
+                    &IndexMap::new(),
+                    "xai-responses",
+                    None,
+                    None,
+                )
+                .expect("built-in xAI behavior"),
+            ),
             laziness_detector: LazinessDetectorPerModelConfig::default(),
         },
         mtls_cert_dir: None,
