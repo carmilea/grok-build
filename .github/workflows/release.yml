@@ -50,6 +50,9 @@ jobs:
         run: ./scripts/check-release.sh --static
       - name: Egress audit
         run: make audit
+      - name: Verify following-release alias removal
+        if: endsWith(github.ref_name, '-aliases-removed')
+        run: cargo test -p xai-grok-shell --lib profile_migration --features config-aliases-removed
       - name: Fast test gate
         run: make test
         env:
@@ -102,11 +105,15 @@ jobs:
       - name: Compute release version
         id: version
         run: |
-          v="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/codegen/xai-grok-shell/Cargo.toml | head -1)-s"
+          v="$(./scripts/release-version.sh "${{ github.ref_name }}")"
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "GROK_VERSION=$v" >> "$GITHUB_ENV"
       - name: Build
-        run: cargo build --release -p xai-grok-pager-bin --target ${{ matrix.target }}
+        run: |
+          # Intentional word splitting: the helper returns zero or two Cargo arguments.
+          build_args="$(./scripts/release-version.sh --features "${{ github.ref_name }}")"
+          # shellcheck disable=SC2086
+          cargo build --release -p xai-grok-pager-bin --target ${{ matrix.target }} $build_args
         env:
           CARGO_INCREMENTAL: "0"
           CARGO_BUILD_JOBS: "3"
@@ -197,13 +204,14 @@ jobs:
           path: release
       - name: Create GitHub Release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
           . ./scripts/release-config.sh
           tag="${{ github.ref_name }}"
-          v="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/codegen/xai-grok-shell/Cargo.toml | head -1)-s"
+          v="$(./scripts/release-version.sh "$tag")"
           if ! gh release view "$tag" --repo "$GROKZILLA_RELEASE_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$GROKZILLA_RELEASE_REPOSITORY" --title "Grokzilla $v ($tag)" --generate-notes
+            gh release create "$tag" --repo "$GROKZILLA_RELEASE_REPOSITORY" --target main \
+              --title "Grokzilla $v ($tag)" --generate-notes
           fi
           find release -type f -exec gh release upload "$tag" --repo "$GROKZILLA_RELEASE_REPOSITORY" {} --clobber \;
 
@@ -232,7 +240,7 @@ jobs:
       - name: Update formula
         run: |
           . ./source/scripts/release-config.sh
-          v="$(sed -n 's/^version = "\(.*\)"/\1/p' source/crates/codegen/xai-grok-shell/Cargo.toml | head -1)-s"
+          v="$(./source/scripts/release-version.sh "${{ github.ref_name }}")"
           ./source/scripts/update-homebrew-formula.sh "$PWD/tap" "${{ github.ref_name }}" "$v" \
             "$PWD/release/grokzilla-${v}-macos-arm64.tar.gz"
       - name: Commit and push if changed
