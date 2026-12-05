@@ -1242,6 +1242,19 @@ impl SessionActor {
                     },
                 )
                 .await;
+            let todo_tool = self
+                .agent
+                .borrow()
+                .tool_bridge()
+                .tool_kind(&prepared.tool_name)
+                == Some(xai_grok_tools::types::tool::ToolKind::Plan);
+            self.update_session_ledger_from_tool(
+                &prepared.tool_name,
+                prepared.authored_arguments(),
+                tool_outcome.ran_successfully(),
+                todo_tool,
+            )
+            .await;
             let (ext_file_path, ext_parameters) = if xai_grok_telemetry::external::is_active() {
                 let parsed: Option<serde_json::Value> =
                     serde_json::from_str(&prepared.raw_arguments).ok();

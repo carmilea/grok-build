@@ -148,6 +148,7 @@ async fn persist_ack_waits_for_disk_flush_before_success() {
                 startup_hints: StartupHints::default(),
                 forked_tool_override: None,
                 compaction: test_compaction_config(85),
+                session_ledger: TokioMutex::new(SessionLedgerRuntime::for_tests()),
                 long_reasoning_reminder:
                     crate::session::long_reasoning_reminder::LongReasoningReminder {
                         enabled: false,
@@ -688,6 +689,7 @@ async fn first_turn_memory_injection_disabled_does_not_persist_to_chat_history()
                 startup_hints: StartupHints::default(),
                 forked_tool_override: None,
                 compaction: test_compaction_config(85),
+                session_ledger: TokioMutex::new(SessionLedgerRuntime::for_tests()),
                 long_reasoning_reminder:
                     crate::session::long_reasoning_reminder::LongReasoningReminder {
                         enabled: false,
@@ -1024,6 +1026,7 @@ async fn cancel_running_task_teardown_clears_running_and_pending_work() {
                 startup_hints: StartupHints::default(),
                 forked_tool_override: None,
                 compaction: test_compaction_config(85),
+                session_ledger: TokioMutex::new(SessionLedgerRuntime::for_tests()),
                 long_reasoning_reminder: crate::session::long_reasoning_reminder::LongReasoningReminder {
                     enabled: false,
                     tokens: crate::session::long_reasoning_reminder::DEFAULT_TOKENS,
@@ -2585,6 +2588,7 @@ async fn cancel_propagates_to_sampler_handle_so_no_further_emission() {
                 startup_hints: StartupHints::default(),
                 forked_tool_override: None,
                 compaction: test_compaction_config(85),
+                session_ledger: TokioMutex::new(SessionLedgerRuntime::for_tests()),
                 long_reasoning_reminder: crate::session::long_reasoning_reminder::LongReasoningReminder {
                     enabled: false,
                     tokens: crate::session::long_reasoning_reminder::DEFAULT_TOKENS,

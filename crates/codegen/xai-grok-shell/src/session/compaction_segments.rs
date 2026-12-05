@@ -39,9 +39,12 @@ impl SessionActor {
     pub(crate) fn transcript_hint(&self) -> Option<String> {
         let mode = self.compaction.compaction_mode.get();
         let location = match mode {
-            CompactionMode::Summary => None,
+            CompactionMode::Summary
+            | CompactionMode::Handoff
+            | CompactionMode::Evict
+            | CompactionMode::Native => None,
             CompactionMode::Transcript => self.get_transcript_path(),
-            CompactionMode::Segments(_) => Some(
+            CompactionMode::Segments(_) | CompactionMode::Hierarchical => Some(
                 crate::session::persistence::session_dir(&self.session_info)
                     .join(COMPACTION_DIR)
                     .to_string_lossy()

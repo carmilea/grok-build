@@ -85,6 +85,8 @@ use xai_grok_workspace::session::file_state::{FileStateHandle, FileStateTracker}
 const SESSION_LOG: &str = "xai_session";
 #[path = "compaction.rs"]
 mod compaction;
+#[path = "compaction_registry.rs"]
+mod compaction_registry;
 #[path = "compaction_segments.rs"]
 mod compaction_segments;
 #[path = "acp_session_impl/types.rs"]
@@ -177,6 +179,9 @@ use prompt_build::*;
 mod prompt_offload;
 #[cfg(test)]
 pub(crate) use prompt_offload::LARGE_PROMPT_THRESHOLD;
+#[path = "acp_session_impl/session_ledger.rs"]
+mod session_ledger;
+use session_ledger::SessionLedgerRuntime;
 #[path = "acp_session_impl/session_mode.rs"]
 mod session_mode;
 use session_mode::*;
@@ -846,6 +851,8 @@ pub(crate) struct SessionActor {
     pub(crate) forked_tool_override: Option<Vec<ToolSpec>>,
     /// Compaction configuration and runtime state.
     pub(crate) compaction: super::compaction_config::CompactionConfig,
+    /// Mechanical ledger mutated only on the serialized actor tool/todo path.
+    pub(crate) session_ledger: TokioMutex<SessionLedgerRuntime>,
     pub(crate) long_reasoning_reminder: super::long_reasoning_reminder::LongReasoningReminder,
     /// Per-turn reminder state; owned here so every round of one logical turn shares it.
     pub(crate) long_reasoning_turn_state:

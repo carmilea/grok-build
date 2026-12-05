@@ -16,6 +16,14 @@ pub enum CompactionMode {
     Transcript,
     /// Summary + a `compaction/` folder of clean per-segment markdown. Default.
     Segments(CompactionDetail),
+    /// Goal/state/decisions/next-steps continuation brief.
+    Handoff,
+    /// Remove old tool rounds without a model call.
+    Evict,
+    /// Provider-native compaction through the active behavior adapter.
+    Native,
+    /// Grounded segment summaries plus a parent summary and index.
+    Hierarchical,
 }
 
 impl Default for CompactionMode {
@@ -25,6 +33,19 @@ impl Default for CompactionMode {
 }
 
 impl CompactionMode {
+    pub fn strategy(self) -> xai_grok_compaction::strategy::CompactionStrategy {
+        use xai_grok_compaction::strategy::CompactionStrategy;
+        match self {
+            Self::Summary => CompactionStrategy::Summary,
+            Self::Transcript => CompactionStrategy::Transcript,
+            Self::Segments(_) => CompactionStrategy::Segments,
+            Self::Handoff => CompactionStrategy::Handoff,
+            Self::Evict => CompactionStrategy::Evict,
+            Self::Native => CompactionStrategy::Native,
+            Self::Hierarchical => CompactionStrategy::Hierarchical,
+        }
+    }
+
     /// Parse the mode word (case-insensitive); unknown → `None` so the caller
     /// falls back. `segments` gets the default detail — callers override it via
     /// [`CompactionMode::with_segment_detail`] once detail is resolved.
@@ -33,6 +54,10 @@ impl CompactionMode {
             "summary" => Some(Self::Summary),
             "transcript" => Some(Self::Transcript),
             "segments" => Some(Self::Segments(CompactionDetail::default())),
+            "handoff" => Some(Self::Handoff),
+            "evict" => Some(Self::Evict),
+            "native" => Some(Self::Native),
+            "hierarchical" => Some(Self::Hierarchical),
             _ => None,
         }
     }
@@ -55,7 +80,7 @@ impl CompactionMode {
 
     /// Whether this mode persists the `compaction/` segment store.
     pub fn writes_segments(self) -> bool {
-        matches!(self, Self::Segments(_))
+        matches!(self, Self::Segments(_) | Self::Hierarchical)
     }
 
     /// Transcript hint for the summary, given the one `location` this mode points
@@ -65,14 +90,14 @@ impl CompactionMode {
         use xai_compaction_transcript::INDEX_FILE;
         let loc = location?;
         Some(match self {
-            Self::Summary => return None,
+            Self::Summary | Self::Handoff | Self::Evict | Self::Native => return None,
             Self::Transcript => format!(
                 "\n\nIf you need specific details from before compaction \
                  (like exact code snippets, error messages, or content you \
                  generated), read the full transcript at: {loc}"
             ),
             // Wording mirrors the segment-store continuation note.
-            Self::Segments(_) => format!(
+            Self::Segments(_) | Self::Hierarchical => format!(
                 "\n\nFull verbatim rollouts of previous segments are available \
                  at {loc}/segment_*.md.  See {loc}/{INDEX_FILE} for a table of \
                  contents.  Use read_file or grep to recover specific details \
@@ -105,6 +130,15 @@ mod tests {
             Some(CompactionMode::Segments(CompactionDetail::default()))
         );
         assert_eq!(CompactionMode::parse("nonsense"), None);
+        for (name, mode) in [
+            ("handoff", CompactionMode::Handoff),
+            ("evict", CompactionMode::Evict),
+            ("native", CompactionMode::Native),
+            ("hierarchical", CompactionMode::Hierarchical),
+        ] {
+            assert_eq!(CompactionMode::parse(name), Some(mode));
+            assert_eq!(mode.strategy().as_str(), name);
+        }
         assert_eq!(
             CompactionMode::default(),
             CompactionMode::Segments(CompactionDetail::default())

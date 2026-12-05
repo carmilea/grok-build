@@ -138,6 +138,7 @@ pub(super) async fn make_replay_send_update_fixture() -> ReplaySendUpdateFixture
         startup_hints: StartupHints::default(),
         forked_tool_override: None,
         compaction: test_compaction_config(85),
+        session_ledger: TokioMutex::new(SessionLedgerRuntime::for_tests()),
         long_reasoning_reminder: crate::session::long_reasoning_reminder::LongReasoningReminder {
             enabled: false,
             tokens: crate::session::long_reasoning_reminder::DEFAULT_TOKENS,

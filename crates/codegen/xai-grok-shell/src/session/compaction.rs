@@ -1168,8 +1168,14 @@ impl SessionActor {
                     xai_chat_state::CompactionMode::Transcript => {
                         xai_grok_telemetry::events::CompactionModeLabel::Transcript
                     }
-                    xai_chat_state::CompactionMode::Segments(_) => {
+                    xai_chat_state::CompactionMode::Segments(_)
+                    | xai_chat_state::CompactionMode::Hierarchical => {
                         xai_grok_telemetry::events::CompactionModeLabel::Segments
+                    }
+                    xai_chat_state::CompactionMode::Handoff
+                    | xai_chat_state::CompactionMode::Evict
+                    | xai_chat_state::CompactionMode::Native => {
+                        xai_grok_telemetry::events::CompactionModeLabel::Summary
                     }
                 },
                 two_pass_enabled: self.two_pass_active(),
@@ -1194,6 +1200,109 @@ impl SessionActor {
             self.chat_state_handle.get_conversation(),
         );
         let assembly_start = std::time::Instant::now();
+        if matches!(
+            self.compaction.compaction_mode.get(),
+            xai_chat_state::CompactionMode::Evict | xai_chat_state::CompactionMode::Native
+        ) {
+            let registered = self
+                .registry_only_compaction(
+                    self.compaction.compaction_mode.get().strategy(),
+                    &full_conversation,
+                )
+                .await;
+            let mut output = match registered {
+                Ok(Some(output)) => output,
+                Ok(None) => unreachable!("mode was checked above"),
+                Err(error) => {
+                    return Err(acp::Error::internal_error()
+                        .data(format!("{COMPACTION_FAILED_GUARD_PREFIX}{error}")));
+                }
+            };
+            if let Some(ledger) = output.removed.ledger_json.clone() {
+                use xai_grok_compaction::CompactionItemFactory;
+                let item = ConversationItem::new_system_reminder(format!(
+                    "<session-ledger>\n{ledger}\n</session-ledger>"
+                ));
+                let insertion = usize::from(!output.history.is_empty());
+                output.history.insert(insertion, item);
+            }
+            let prompt_index_at_compaction = self.chat_state_handle.get_prompt_index().await;
+            let original_user_info = self
+                .chat_state_handle
+                .get_conversation_item_at(1)
+                .await
+                .and_then(|item| match item {
+                    ConversationItem::User(parts) => {
+                        parts.content.into_iter().next().and_then(|p| match p {
+                            xai_grok_sampling_types::ContentPart::Text { text } => {
+                                Some(text.as_ref().to_owned())
+                            }
+                            _ => None,
+                        })
+                    }
+                    _ => None,
+                });
+            self.chat_state_handle
+                .record_compaction_at(prompt_index_at_compaction);
+            self.persist_compaction_checkpoint(
+                &output.history,
+                prompt_index_at_compaction,
+                auto_continue,
+                original_user_info,
+            );
+            let prefix_len = if self
+                .compaction
+                .prefix_released
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                0
+            } else {
+                self.startup_hints.inherited_prefix_len.unwrap_or(0)
+            };
+            let compacted_history = if prefix_len == 0 {
+                output.history
+            } else {
+                self.resolve_forked_compacted_history(
+                    output.history,
+                    prefix_len,
+                    tokens_before,
+                    context_window,
+                )
+                .await
+            };
+            self.chat_state_handle
+                .replace_conversation_for_compaction(compacted_history);
+            self.reseed_active_goal_after_compaction().await;
+            self.compaction
+                .auto_compact_suppressed
+                .store(SUPPRESS_NONE, std::sync::atomic::Ordering::Relaxed);
+            self.dispatch_hook(
+                xai_grok_hooks::event::HookEventName::PostCompact,
+                xai_grok_hooks::event::HookPayload::PostCompact {
+                    source: compact_source.into(),
+                },
+                None,
+            )
+            .await;
+            let tokens_after = self.chat_state_handle.get_total_tokens().await;
+            tracing::Span::current().record("compaction_tokens_after", tokens_after as i64);
+            tracing::Span::current().record("compaction_outcome", "success");
+            compaction.complete(
+                xai_grok_telemetry::events::CompactionCompleteStats {
+                    tokens_after,
+                    two_pass_used: false,
+                    segments_queued: 0,
+                    degenerate_retries: 0,
+                    input_overflow_retries: 0,
+                },
+                xai_grok_telemetry::events::CompactionTiming {
+                    model_wait_ms: None,
+                    pre_compaction_ms: Some(assembly_start.elapsed().as_millis() as u64),
+                    post_compaction_ms: Some(0),
+                },
+            );
+            return Ok(());
+        }
         let segment_messages = if self.compaction.compaction_mode.get().writes_segments() {
             xai_chat_state::compaction_utils::prepare_conversation_for_segment(
                 full_conversation.clone(),
@@ -1381,7 +1490,48 @@ impl SessionActor {
         let two_pass_used = two_pass_output.is_some();
         let mut compact_summary: Option<String> =
             two_pass_output.as_ref().map(|o| o.content.clone());
-        while compact_summary.is_none() {
+        if matches!(
+            self.compaction.compaction_mode,
+            xai_chat_state::CompactionMode::Handoff | xai_chat_state::CompactionMode::Hierarchical
+        ) {
+            let strategy = self.compaction.compaction_mode.strategy();
+            let ledger_json = self.session_ledger.lock().await.snapshot_json();
+            let adapter = super::compaction_registry::ShellSummaryAdapter {
+                sampler: &sampler,
+                user_context: user_context.clone(),
+                config: &fr_config,
+                observer: &observer,
+            };
+            let options = xai_grok_compaction::strategy::CompactionOptions {
+                ledger_json,
+                ..Default::default()
+            };
+            match xai_grok_compaction::strategy::StrategyRegistry
+                .compact(
+                    strategy,
+                    &simplified_messages,
+                    &options,
+                    &super::compaction_registry::ShellBehavior,
+                    &adapter,
+                )
+                .await
+            {
+                Ok(output) => {
+                    compact_summary = output
+                        .removed
+                        .summaries
+                        .last()
+                        .map(|summary| summary.text.clone());
+                }
+                Err(error) => {
+                    last_error = Some(
+                        acp::Error::internal_error()
+                            .data(format!("{COMPACTION_FAILED_GUARD_PREFIX}{error}")),
+                    );
+                }
+            }
+        }
+        while compact_summary.is_none() && last_error.is_none() {
             match xai_grok_compaction::sample_full_replace_summary(
                 &sampler,
                 &request_turns,
@@ -1527,6 +1677,7 @@ impl SessionActor {
         // runs. Success takes the normal path below, which clears any AUTO suppression the pinned
         // attempt set. Cancel is not a failure and is never retried.
         if compact_summary.is_none()
+            && last_error.is_none()
             && !cancel.is_cancelled()
             && let Some(session_config) = sampling.session_fallback.take()
         {
@@ -1600,7 +1751,7 @@ impl SessionActor {
                 started_at,
             );
         }
-        let compact_output = match compact_summary {
+        let compact_output = match compact_summary.as_ref() {
             Some(_) => match two_pass_output {
                 Some(tp) => tp,
                 None => sampler
@@ -1635,7 +1786,37 @@ impl SessionActor {
                 }));
             }
         };
-        let generate_session_compact = compact_output.content.clone();
+        let generate_session_compact = if matches!(
+            self.compaction.compaction_mode,
+            xai_chat_state::CompactionMode::Handoff | xai_chat_state::CompactionMode::Hierarchical
+        ) {
+            compact_summary
+                .clone()
+                .unwrap_or_else(|| compact_output.content.clone())
+        } else {
+            let grounded = xai_grok_compaction::strategy::ground_summary(
+                &compact_output.content,
+                &simplified_messages,
+            );
+            if grounded.is_empty() {
+                return Err(acp::Error::internal_error().data(format!(
+                    "{COMPACTION_FAILED_GUARD_PREFIX}compaction produced no source-grounded summary entries; history is unchanged"
+                )));
+            }
+            grounded
+                .iter()
+                .map(|entry| {
+                    let sources = entry
+                        .source_indices
+                        .iter()
+                        .map(usize::to_string)
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    format!("{}\n[compaction-sources: {sources}]", entry.text)
+                })
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        };
         let user_message_prefix = self.build_user_message_prefix().await;
         let conversation = self.chat_state_handle.get_conversation().await;
         let (discovered_agents_md, all_skills_for_compaction, _edited_paths, mut state_context) =
@@ -2057,6 +2238,20 @@ impl SessionActor {
             (None, Some(context)) => Some(context),
             (reminder, None) => reminder,
         };
+        let ledger_json = self.session_ledger.lock().await.snapshot_json();
+        let system_reminder = if let Some(ledger) = ledger_json {
+            let section = format!("<session-ledger>\n{ledger}\n</session-ledger>");
+            match system_reminder {
+                Some(mut reminder) => {
+                    reminder.push_str("\n\n");
+                    reminder.push_str(&section);
+                    Some(reminder)
+                }
+                None => Some(section),
+            }
+        } else {
+            system_reminder
+        };
         let system_reminder = {
             let plan_path = {
                 let guard = self.plan_mode.lock();
@@ -2193,6 +2388,31 @@ impl SessionActor {
             })
         };
         let post_compaction_ms = apply_start.elapsed().as_millis() as u64;
+        let protected_start =
+            xai_grok_compaction::strategy::latest_unanswered_round_start(&conversation);
+        let removed_items = conversation.len().saturating_sub(compacted_history.len());
+        let registered_output = xai_grok_compaction::strategy::CompactionOutput {
+            history: compacted_history,
+            removed: xai_grok_compaction::strategy::RemovalRecord {
+                strategy: self.compaction.compaction_mode.strategy(),
+                removed_items,
+                summaries: vec![xai_grok_compaction::strategy::GroundedSummary {
+                    text: generate_session_compact.clone(),
+                    source_indices: (0..simplified_messages.len()).collect(),
+                }],
+                ledger_json: self.session_ledger.lock().await.snapshot_json(),
+            },
+        };
+        if let Err(error) = xai_grok_compaction::strategy::validate_output(
+            &conversation,
+            protected_start,
+            &registered_output,
+            &super::compaction_registry::ShellBehavior,
+        ) {
+            return Err(acp::Error::internal_error()
+                .data(format!("{COMPACTION_FAILED_GUARD_PREFIX}{error}")));
+        }
+        let compacted_history = registered_output.history;
         let prompt_index_at_compaction = self.chat_state_handle.get_prompt_index().await;
         let original_user_info = self
             .chat_state_handle

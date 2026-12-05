@@ -122,6 +122,7 @@ async fn create_test_actor(
         startup_hints: StartupHints::default(),
         forked_tool_override: None,
         compaction: test_compaction_config(threshold_percent),
+        session_ledger: TokioMutex::new(SessionLedgerRuntime::for_tests()),
         long_reasoning_reminder: crate::session::long_reasoning_reminder::LongReasoningReminder {
             enabled: false,
             tokens: crate::session::long_reasoning_reminder::DEFAULT_TOKENS,
@@ -1448,8 +1449,11 @@ async fn compaction_rearms_failed_server_announcements() {
             let (persistence_tx, _persistence_rx) = mpsc::unbounded_channel();
             let actor =
                 Arc::new(create_test_actor(50_000, 200_000, 85, gateway_tx, persistence_tx).await);
-            let _server =
-                route_compaction_to_mock_server(&actor, "Summary of prior work. ".repeat(30)).await;
+            let _server = route_compaction_to_mock_server(
+                &actor,
+                "Summary of prior work on final query. ".repeat(30),
+            )
+            .await;
             let filler = "x".repeat(8_000);
             actor.chat_state_handle.replace_conversation(vec![
                 ConversationItem::system("sys"),
@@ -1511,7 +1515,7 @@ async fn compaction_keeps_last_user_turn_images_and_paths() {
             );
             let _server = route_compaction_to_mock_server(
                     &actor,
-                    "Summary of prior work. ".repeat(30),
+                    "Summary of prior work on final query. ".repeat(30),
                 )
                 .await;
             let filler = "x".repeat(8_000);
@@ -1588,7 +1592,7 @@ async fn compaction_paths_note_survives_second_compaction_and_filters_missing_fi
             let planted = "/etc/hostname";
             let _server = route_compaction_to_mock_server(
                     &actor,
-                    "Summary of prior work. ".repeat(30),
+                    "Summary of prior work on final query. ".repeat(30),
                 )
                 .await;
             let filler = "x".repeat(8_000);
@@ -1662,8 +1666,11 @@ async fn forked_prefix_released_under_pressure_and_stays_released() {
             let mut actor = create_test_actor(0, 40_000, 80, gateway_tx, persistence_tx).await;
             actor.startup_hints.inherited_prefix_len = Some(prefix_len);
             let actor = Arc::new(actor);
-            let _server =
-                route_compaction_to_mock_server(&actor, "Summary of prior work. ".repeat(30)).await;
+            let _server = route_compaction_to_mock_server(
+                &actor,
+                "Summary of prior work on final query. ".repeat(30),
+            )
+            .await;
             actor.chat_state_handle.replace_conversation(conv);
             let threshold_tokens = 40_000u64 * 80 / 100;
             let before = actor.chat_state_handle.get_total_tokens().await;
@@ -2140,6 +2147,114 @@ async fn get_transcript_path_returns_some_when_file_exists() {
             // session dir (cwd is `/tmp`, id is fixed), so wiping it deletes the
             // assets a parallel test is still using.
             let _ = std::fs::remove_file(&updates_path);
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn real_session_native_unsupported_leaves_history_unchanged() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let (gateway_tx, _gateway_rx) = mpsc::unbounded_channel();
+            let (persistence_tx, _persistence_rx) = mpsc::unbounded_channel();
+            let mut actor =
+                create_test_actor(50_000, 200_000, 85, gateway_tx, persistence_tx).await;
+            actor.compaction.compaction_mode = xai_chat_state::CompactionMode::Native;
+            let actor = Arc::new(actor);
+            let history = vec![
+                ConversationItem::system("sys"),
+                ConversationItem::user("do not rewrite this"),
+                ConversationItem::assistant("still here"),
+            ];
+            let before = serde_json::to_vec(&history).unwrap();
+            actor.chat_state_handle.replace_conversation(history);
+            let error = actor
+                .run_compact()
+                .await
+                .expect_err("native is not available");
+            assert!(
+                error
+                    .to_string()
+                    .contains("native compaction is unsupported")
+            );
+            let after = actor.chat_state_handle.get_conversation().await;
+            assert_eq!(serde_json::to_vec(&after).unwrap(), before);
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn real_session_evict_runs_without_model_and_carries_ledger_and_pending_round() {
+    let local = tokio::task::LocalSet::new();
+    local
+        .run_until(async {
+            let (gateway_tx, _gateway_rx) = mpsc::unbounded_channel();
+            let (persistence_tx, _persistence_rx) = mpsc::unbounded_channel();
+            let mut actor =
+                create_test_actor(50_000, 200_000, 85, gateway_tx, persistence_tx).await;
+            actor.compaction.compaction_mode = xai_chat_state::CompactionMode::Evict;
+            let actor = Arc::new(actor);
+            actor
+                .session_ledger
+                .lock()
+                .await
+                .record_tool(
+                    "search_replace",
+                    &serde_json::json!({"file_path": "src/lib.rs"}),
+                    true,
+                )
+                .await;
+            let pending =
+                ConversationItem::assistant_tool_calls(vec![xai_grok_sampling_types::ToolCall {
+                    id: "pending".into(),
+                    name: "run_tests".into(),
+                    arguments: "{}".into(),
+                    thought_signature: None,
+                }]);
+            let pending_before = serde_json::to_vec(&pending).unwrap();
+            actor.chat_state_handle.replace_conversation(vec![
+                ConversationItem::system("sys"),
+                ConversationItem::user("keep prose and code"),
+                ConversationItem::assistant_tool_calls(vec![xai_grok_sampling_types::ToolCall {
+                    id: "old".into(),
+                    name: "read_file".into(),
+                    arguments: "{}".into(),
+                    thought_signature: None,
+                }]),
+                ConversationItem::tool_result("old", "old tool output"),
+                ConversationItem::assistant("keep decision"),
+                pending,
+            ]);
+            actor.run_compact().await.expect("evict needs no sampler");
+            let after = actor.chat_state_handle.get_conversation().await;
+            assert!(
+                after
+                    .iter()
+                    .any(|item| item.text_content() == "keep prose and code")
+            );
+            assert!(
+                after
+                    .iter()
+                    .any(|item| item.text_content() == "keep decision")
+            );
+            assert!(
+                !after
+                    .iter()
+                    .any(|item| item.text_content() == "old tool output")
+            );
+            assert!(
+                after
+                    .iter()
+                    .any(|item| item.text_content().contains("<session-ledger>"))
+            );
+            assert!(
+                after
+                    .iter()
+                    .any(|item| item.text_content().contains("src/lib.rs"))
+            );
+            let actual_pending = after.last().expect("pending round retained");
+            assert_eq!(serde_json::to_vec(actual_pending).unwrap(), pending_before);
         })
         .await;
 }

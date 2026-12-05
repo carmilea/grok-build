@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 
 mod error;
+pub mod ledger;
 mod owner_only;
 mod reader;
 mod rebuild;

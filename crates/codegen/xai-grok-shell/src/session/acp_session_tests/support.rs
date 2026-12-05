@@ -379,6 +379,7 @@ async fn create_test_actor_inner(
         startup_hints: StartupHints::default(),
         forked_tool_override: None,
         compaction: test_compaction_config(threshold_percent),
+        session_ledger: TokioMutex::new(SessionLedgerRuntime::for_tests()),
         long_reasoning_reminder: crate::session::long_reasoning_reminder::LongReasoningReminder {
             enabled: false,
             tokens: crate::session::long_reasoning_reminder::DEFAULT_TOKENS,

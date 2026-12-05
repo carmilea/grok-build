@@ -47,6 +47,7 @@ pub mod reminder;
 pub mod sampler;
 pub mod select;
 pub mod steps;
+pub mod strategy;
 pub mod token;
 
 /// Shared code default for the dedicated compaction model name.
@@ -79,4 +80,9 @@ pub use reminder::append_reminder_block;
 pub use sampler::{CompactionSampleError, CompactionSampler, LlmCompactionOutput};
 pub use select::{SplitPlan, select_turns_to_compact};
 pub use steps::format_compaction_prompt;
+pub use strategy::{
+    BehaviorAdapter, CompactionError, CompactionOptions, CompactionOutput, CompactionStrategy,
+    GroundedSummary, RegistryItem, RegistryItemKind, RemovalRecord, StrategyRegistry,
+    SummaryAdapter, SummaryRequest, ground_summary, latest_unanswered_round_start, validate_output,
+};
 pub use token::ItemTokenCounter;

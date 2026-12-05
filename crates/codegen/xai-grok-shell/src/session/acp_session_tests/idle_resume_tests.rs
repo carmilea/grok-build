@@ -188,6 +188,7 @@ async fn test_e2e_idle_resume_refreshes_model_metadata() {
                 startup_hints: StartupHints::default(),
                 forked_tool_override: None,
                 compaction: test_compaction_config(85),
+                session_ledger: TokioMutex::new(SessionLedgerRuntime::for_tests()),
                 long_reasoning_reminder:
                     crate::session::long_reasoning_reminder::LongReasoningReminder {
                         enabled: false,

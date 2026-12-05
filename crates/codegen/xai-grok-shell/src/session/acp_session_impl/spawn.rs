@@ -1853,6 +1853,7 @@ pub(crate) async fn spawn_session_actor(
     let vcs_root = discover_vcs_root(&prefix_cwd);
     drop(git_scan);
     let actor_build = spawn_step!("actor_build");
+    let session_ledger = SessionLedgerRuntime::load(&session_info).await;
     let context_window_selection = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let session = Arc::new_cyclic(|weak: &std::sync::Weak<SessionActor>| SessionActor {
         status_wake: Default::default(),
@@ -1921,6 +1922,7 @@ pub(crate) async fn spawn_session_actor(
             prefix_released: std::sync::atomic::AtomicBool::new(false),
             cancel: Default::default(),
         },
+        session_ledger: TokioMutex::new(session_ledger),
         long_reasoning_reminder,
         long_reasoning_turn_state: Default::default(),
         memory: super::memory_state::SessionMemory {

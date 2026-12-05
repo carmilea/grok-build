@@ -6,6 +6,7 @@
 
 #![deny(clippy::indexing_slicing)]
 
+mod compaction_registry;
 pub mod conversation;
 pub mod doom_loop;
 pub mod error;
