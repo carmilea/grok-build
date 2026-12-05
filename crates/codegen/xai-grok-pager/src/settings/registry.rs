@@ -712,6 +712,9 @@ pub fn current_value_for(
         } else {
             "ask"
         })),
+        "outside_voice" => Some(SettingValue::Enum(
+            xai_grok_shell::outside_voice::load_mode(None).mode.as_str(),
+        )),
         // remember_tool_approvals: reflects the user-config layer the modal toggles
         // None falls back to the resolver-shared default
         "remember_tool_approvals" => Some(SettingValue::Bool(
@@ -994,6 +997,12 @@ mod tests {
                         *default, expected,
                         "permission_mode default drifts from UiConfig::default()'s \
                          None → 'ask' fallback (load_permission_mode contract)",
+                    );
+                }
+                ("outside_voice", SettingKind::Enum { default, .. }) => {
+                    assert_eq!(
+                        *default, "off",
+                        "outside voice must be opt-in for data-egress safety",
                     );
                 }
                 // default_model: no UiConfig mirror, resolved dynamically.

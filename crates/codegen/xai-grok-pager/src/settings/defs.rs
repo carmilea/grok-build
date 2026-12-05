@@ -453,6 +453,24 @@ const CONCRETE_THEME_CHOICES: &[EnumChoice] = &[
     },
 ];
 
+const OUTSIDE_VOICE_CHOICES: &[EnumChoice] = &[
+    EnumChoice {
+        canonical: "off",
+        display: "Off",
+        description: "Never send task or artifact content to an outside-voice provider.",
+    },
+    EnumChoice {
+        canonical: "on",
+        display: "On",
+        description: "Allow on-demand reviews with /outside-voice <question>.",
+    },
+    EnumChoice {
+        canonical: "auto",
+        display: "Auto",
+        description: "Also review plans before approval and staged diffs before commits.",
+    },
+];
+
 /// Child settings shown inside the "Show contextual hints" group sub-sheet. Keys match the `[ui.contextual_hints]`
 /// serde fields. The namespace keeps them globally unique: bare `plan_mode` collides with the plan-mode enum row.
 const CONTEXTUAL_HINTS_CHILDREN: &[&str] = &[
@@ -793,6 +811,30 @@ pub fn default_settings() -> Vec<SettingMeta> {
             kind: SettingKind::Enum {
                 default: "ask",
                 choices: PERMISSION_MODE_CHOICES,
+                supports_preview: false,
+            },
+            restart_required: false,
+            hidden_in_minimal: false,
+        },
+        SettingMeta {
+            key: "outside_voice",
+            category: SettingCategory::Agent,
+            owner: SettingOwner::Shell,
+            label: "Outside voice",
+            description: "Independent read-only second opinions. Enabling discloses the provider before code is sent. Project config cannot enable this user/managed-only setting.",
+            keywords: &[
+                "outside",
+                "voice",
+                "second",
+                "opinion",
+                "independent",
+                "review",
+                "provider",
+                "egress",
+            ],
+            kind: SettingKind::Enum {
+                default: "off",
+                choices: OUTSIDE_VOICE_CHOICES,
                 supports_preview: false,
             },
             restart_required: false,

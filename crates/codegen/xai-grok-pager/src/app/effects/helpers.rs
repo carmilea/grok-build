@@ -1001,6 +1001,14 @@ pub(crate) async fn persist_setting(
                 .await
                 .map_err(|e| e.to_string())
         }
+        "outside_voice" => {
+            let SettingValue::Enum(mode) = value else {
+                return Err(kind_mismatch("outside_voice", "Enum", &value));
+            };
+            let mode = <xai_grok_shell::outside_voice::OutsideVoiceMode as std::str::FromStr>::from_str(mode)
+                .map_err(|error| error.to_string())?;
+            xai_grok_shell::outside_voice::persist_mode(mode).await
+        }
         "trace_upload" => {
             let SettingValue::Bool(b) = value else {
                 return Err(kind_mismatch("trace_upload", "Bool", &value));

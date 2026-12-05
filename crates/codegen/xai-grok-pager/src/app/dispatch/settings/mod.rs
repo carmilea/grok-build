@@ -14,6 +14,14 @@ pub(in crate::app::dispatch) fn handle_setting_persisted(
     key: &str,
     value: SettingValue,
 ) {
+    if key == "outside_voice" {
+        if matches!(value, SettingValue::Enum("on" | "auto")) {
+            app.show_toast(
+                &xai_grok_shell::outside_voice::configured_disclosure().enabling_notice(),
+            );
+        }
+        return;
+    }
     if let ("dashboard_preview", SettingValue::Bool(enabled)) = (key, value) {
         // An older save must not close a preview the user has re-enabled.
         if app.current_ui.dashboard_preview_enabled() != enabled {

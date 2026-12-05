@@ -72,6 +72,11 @@ impl SessionActor {
                 ok_end_turn(0, None)
             }
             BuiltinAction::ContextInfo => ok_end_turn(0, None),
+            BuiltinAction::OutsideVoice { args } => {
+                let response = self.run_outside_voice_command(&args).await;
+                self.send_host_turn_slash_command_output(&response).await;
+                ok_end_turn(0, None)
+            }
             BuiltinAction::HooksTrust => {
                 let msg = match Self::do_hooks_trust_project(&self.session_info.cwd) {
                     Ok(root) => {

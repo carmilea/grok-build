@@ -728,6 +728,9 @@ pub struct Config {
     pub behaviors: IndexMap<String, super::profile::BehaviorConfig>,
     #[serde(default, skip_serializing)]
     pub roles: super::profile::RolesConfig,
+    /// Runtime resolution uses `outside_voice::resolve_mode` to exclude project layers.
+    #[serde(default, skip_serializing)]
+    pub outside_voice: crate::outside_voice::OutsideVoiceMode,
     #[serde(default, skip_serializing)]
     pub profiles: IndexMap<String, super::profile::ExecutionProfile>,
     #[serde(default, skip_serializing)]
@@ -1152,6 +1155,7 @@ impl Default for Config {
             features: Features::default(),
             behaviors: IndexMap::new(),
             roles: super::profile::RolesConfig::default(),
+            outside_voice: crate::outside_voice::OutsideVoiceMode::Off,
             profiles: IndexMap::from([(
                 "default".to_owned(),
                 super::profile::ExecutionProfile::default(),

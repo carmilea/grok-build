@@ -2,6 +2,7 @@ use super::persist::update_config;
 use crate::agent::config::Feature;
 use anyhow::{Context, Result};
 use std::path::Path;
+use std::str::FromStr;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 use xai_grok_config::fs_atomic::BoundDest;
@@ -173,6 +174,23 @@ fn rewrite_user_config_table(
 /// Persist `[ui].combine_queued_prompts` via `update_config`.
 pub async fn set_combine_queued_prompts(value: bool) -> Result<()> {
     update_config(|cfg| cfg.ui.combine_queued_prompts = Some(value)).await
+}
+
+/// Persist the user-only outside-voice opt-in without merging project configuration.
+pub async fn set_outside_voice(value: String) -> Result<()> {
+    crate::outside_voice::OutsideVoiceMode::from_str(&value).map_err(anyhow::Error::msg)?;
+    rewrite_user_config_locked("outside voice", move |path| {
+        rewrite_user_config_table(
+            path,
+            "outside voice",
+            crate::util::config::persist::atomic_write_follow_bound,
+            |root| {
+                root.insert("outside_voice".to_owned(), toml::Value::String(value));
+                Ok(())
+            },
+        )
+    })
+    .await
 }
 
 /// Persist `[ui].follow_up_behavior` (`"queue"` | `"steer"`).

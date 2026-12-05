@@ -644,6 +644,7 @@ fn available_commands_orders_builtins_first() {
             "dream",
             "memory",
             "context",
+            "outside-voice",
             "hooks-trust",
             "hooks-list",
             "hooks-add",

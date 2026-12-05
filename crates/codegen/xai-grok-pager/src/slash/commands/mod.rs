@@ -43,6 +43,7 @@ pub mod memory_ops;
 pub mod model;
 pub mod multiline;
 pub mod new;
+pub mod outside_voice;
 pub mod personas;
 pub mod plan;
 pub mod plugin;
@@ -85,6 +86,7 @@ pub fn builtin_commands() -> Vec<Arc<dyn SlashCommand>> {
         Arc::new(workflows::WorkflowsCommand),
         Arc::new(plugin::PluginsCommand),
         Arc::new(btw::BtwCommand),
+        Arc::new(outside_voice::OutsideVoiceCommand),
         Arc::new(voice::VoiceCommand),
         Arc::new(new::NewCommand),
         // Per turn.

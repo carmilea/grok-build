@@ -1983,6 +1983,9 @@ impl SessionActor {
                 Decision::Allow | Decision::Ask => {}
             }
         }
+        if let ToolInput::Bash(bash) = &tool_input {
+            self.run_precommit_outside_voice(&bash.command).await;
+        }
         let is_exit_plan_mode = matches!(&tool_input, ToolInput::ExitPlanMode(_));
         let is_file_backed_exit = is_file_backed_exit_plan_input(&tool_input);
         let is_cursor_switch_to_agent = false;
@@ -2173,6 +2176,22 @@ impl SessionActor {
         use xai_grok_tools::implementations::grok_build::exit_plan_mode::{
             ExitPlanModeExtRequest, ExitPlanModeExtResponse,
         };
+        if let Some(plan) = plan_content.as_deref() {
+            let task = self.outside_voice_task_statement().await;
+            if let Some(report) = self
+                .review_outside_voice(
+                    crate::outside_voice::ReviewRequest::new(
+                        crate::outside_voice::ReviewGate::PlanApproval,
+                        task,
+                        plan.to_owned(),
+                    ),
+                    true,
+                )
+                .await
+            {
+                self.send_host_turn_slash_command_output(&report).await;
+            }
+        }
         let ext_req = ExitPlanModeExtRequest {
             session_id: self.session_id_string(),
             tool_call_id: tool_call_id.to_string(),
