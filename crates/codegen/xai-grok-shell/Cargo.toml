@@ -6,6 +6,8 @@ edition.workspace = true
 
 [features]
 default = []
+# Opt in to the following release: aliases are load errors, not resolver inputs.
+config-aliases-removed = []
 dhat-heap = ["dep:dhat"]
 # Session synthesis + in-process e2e harness (`session::testkit`) for soak,
 # load, and bench tests. Off by default; the tests/benches that use it declare

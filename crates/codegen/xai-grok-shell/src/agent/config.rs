@@ -1381,129 +1381,184 @@ fn parse_auth_providers(
     }
     (providers, warnings)
 }
+fn present_profile_aliases(raw: &toml::Value) -> Vec<&'static super::profile_aliases::ConfigAlias> {
+    super::profile_aliases::CONFIG_ALIASES
+        .iter()
+        .filter(|alias| {
+            let mut current = Some(raw);
+            for segment in alias.legacy.split('.') {
+                current = current
+                    .and_then(toml::Value::as_table)
+                    .and_then(|table| table.get(segment));
+            }
+            current.is_some()
+        })
+        .collect()
+}
+
 impl Config {
     pub fn resolve_profile(
         &self,
     ) -> Result<super::profile::ResolvedProfile, super::profile::ProfileError> {
         use super::profile::{ProfileRuntimeOverrides, RoleAssignment, RolesConfig};
-        let mut roles: RolesConfig = self.roles.clone();
-        if roles.primary.is_none() {
-            roles.primary = self.models.default.clone().map(RoleAssignment::Inherit);
-        }
-        if roles.compaction.is_none()
-            && let Some(model) = self.compaction.model.clone()
-        {
-            roles.compaction = Some(RoleAssignment::Detailed {
-                model,
-                effort: self
+        #[cfg(feature = "config-aliases-removed")]
+        let roles = self.roles.clone();
+        #[cfg(not(feature = "config-aliases-removed"))]
+        let roles = {
+            let mut roles: RolesConfig = self.roles.clone();
+            if roles.primary.is_none() {
+                let effort = self.models.default_reasoning_effort;
+                roles.primary = match (self.models.default.clone(), effort) {
+                    (Some(model), Some(effort)) => Some(RoleAssignment::Detailed {
+                        model,
+                        effort: Some(effort),
+                        agent_type: None,
+                    }),
+                    (Some(model), None) => Some(RoleAssignment::Inherit(model)),
+                    (None, Some(effort)) => Some(RoleAssignment::Detailed {
+                        model: "inherit".to_owned(),
+                        effort: Some(effort),
+                        agent_type: None,
+                    }),
+                    (None, None) => None,
+                };
+            }
+            if roles.compaction.is_none() {
+                let effort = self
                     .compaction
                     .effort
                     .as_deref()
-                    .and_then(xai_grok_sampling_types::parse_canonical_effort_token),
-                agent_type: None,
-            });
-        }
-        if roles.summaries.is_none() {
-            roles.summaries = self
-                .models
-                .session_summary
-                .clone()
-                .map(RoleAssignment::Inherit);
-        }
-        if roles.web_search.is_none() {
-            roles.web_search = self.models.web_search.clone().map(RoleAssignment::Inherit);
-        }
-        if roles.image.is_none() {
-            roles.image = self
-                .models
-                .image_description
-                .clone()
-                .map(RoleAssignment::Inherit);
-        }
-        if roles.turn_summary.is_none()
-            && let Some(model) = self.turn_summary.model.clone()
-        {
-            roles.turn_summary = Some(RoleAssignment::Detailed {
-                model,
-                effort: self.turn_summary.reasoning_effort,
-                agent_type: None,
-            });
-        }
-        if roles.session_recap.is_none()
-            && let Some(model) = self.session_recap.model.clone()
-        {
-            roles.session_recap = Some(RoleAssignment::Detailed {
-                model,
-                effort: self.session_recap.reasoning_effort,
-                agent_type: None,
-            });
-        }
-        if roles.prompt_suggestion.is_none() {
-            roles.prompt_suggestion = self
-                .models
-                .prompt_suggestion
-                .clone()
-                .map(RoleAssignment::Inherit);
-        }
-        if roles.fork_secondary.is_none() && !self.ui.fork_secondary_model.trim().is_empty() {
-            roles.fork_secondary = Some(RoleAssignment::Inherit(
-                self.ui.fork_secondary_model.clone(),
-            ));
-        }
-        if roles.classifier.is_none()
-            && let Some(model) = self.auto_mode.classifier_model.clone()
-        {
-            roles.classifier = Some(RoleAssignment::Detailed {
-                model,
-                effort: self.auto_mode.reasoning_effort,
-                agent_type: None,
-            });
-        }
-        if roles.memory.is_none()
-            && let Some(model) = self
-                .compaction
-                .memory_flush
-                .as_ref()
-                .and_then(|flush| flush.flush_model.clone())
-        {
-            roles.memory = Some(RoleAssignment::Inherit(model));
-        }
-        for (name, model) in &self.subagents.models {
-            roles
-                .agents
-                .entry(name.clone())
-                .or_insert_with(|| RoleAssignment::Inherit(model.clone()));
-        }
-        if roles.strategist.is_none()
-            && let Some(strategist) = self.goal.strategist_model.as_ref()
-        {
-            roles.strategist = Some(RoleAssignment::Detailed {
-                model: strategist.model.clone(),
-                effort: None,
-                agent_type: Some(strategist.agent_type.clone()),
-            });
-        }
-        if roles.skeptics.is_empty() {
-            roles.skeptics = self
-                .goal
-                .skeptic_models
-                .iter()
-                .map(|skeptic| RoleAssignment::Detailed {
-                    model: skeptic.model.clone(),
+                    .and_then(xai_grok_sampling_types::parse_canonical_effort_token);
+                if self.compaction.model.is_some() || effort.is_some() {
+                    roles.compaction = Some(RoleAssignment::Detailed {
+                        model: self
+                            .compaction
+                            .model
+                            .clone()
+                            .unwrap_or_else(|| "inherit".to_owned()),
+                        effort,
+                        agent_type: None,
+                    });
+                }
+            }
+            if roles.summaries.is_none() {
+                roles.summaries = self
+                    .models
+                    .session_summary
+                    .clone()
+                    .map(RoleAssignment::Inherit);
+            }
+            if roles.web_search.is_none() {
+                roles.web_search = self.models.web_search.clone().map(RoleAssignment::Inherit);
+            }
+            if roles.image.is_none() {
+                roles.image = self
+                    .models
+                    .image_description
+                    .clone()
+                    .map(RoleAssignment::Inherit);
+            }
+            if roles.turn_summary.is_none()
+                && (self.turn_summary.model.is_some()
+                    || self.turn_summary.reasoning_effort.is_some())
+            {
+                roles.turn_summary = Some(RoleAssignment::Detailed {
+                    model: self
+                        .turn_summary
+                        .model
+                        .clone()
+                        .unwrap_or_else(|| "inherit".to_owned()),
+                    effort: self.turn_summary.reasoning_effort,
+                    agent_type: None,
+                });
+            }
+            if roles.session_recap.is_none()
+                && (self.session_recap.model.is_some()
+                    || self.session_recap.reasoning_effort.is_some())
+            {
+                roles.session_recap = Some(RoleAssignment::Detailed {
+                    model: self
+                        .session_recap
+                        .model
+                        .clone()
+                        .unwrap_or_else(|| "inherit".to_owned()),
+                    effort: self.session_recap.reasoning_effort,
+                    agent_type: None,
+                });
+            }
+            if roles.prompt_suggestion.is_none() {
+                roles.prompt_suggestion = self
+                    .models
+                    .prompt_suggestion
+                    .clone()
+                    .map(RoleAssignment::Inherit);
+            }
+            if roles.fork_secondary.is_none() && !self.ui.fork_secondary_model.trim().is_empty() {
+                roles.fork_secondary = Some(RoleAssignment::Inherit(
+                    self.ui.fork_secondary_model.clone(),
+                ));
+            }
+            if roles.classifier.is_none()
+                && (self.auto_mode.classifier_model.is_some()
+                    || self.auto_mode.reasoning_effort.is_some())
+            {
+                roles.classifier = Some(RoleAssignment::Detailed {
+                    model: self
+                        .auto_mode
+                        .classifier_model
+                        .clone()
+                        .unwrap_or_else(|| "inherit".to_owned()),
+                    effort: self.auto_mode.reasoning_effort,
+                    agent_type: None,
+                });
+            }
+            if roles.memory.is_none()
+                && let Some(model) = self
+                    .compaction
+                    .memory_flush
+                    .as_ref()
+                    .and_then(|flush| flush.flush_model.clone())
+            {
+                roles.memory = Some(RoleAssignment::Inherit(model));
+            }
+            for (name, model) in &self.subagents.models {
+                roles
+                    .agents
+                    .entry(name.clone())
+                    .or_insert_with(|| RoleAssignment::Inherit(model.clone()));
+            }
+            if roles.strategist.is_none()
+                && let Some(strategist) = self.goal.strategist_model.as_ref()
+            {
+                roles.strategist = Some(RoleAssignment::Detailed {
+                    model: strategist.model.clone(),
                     effort: None,
-                    agent_type: Some(skeptic.agent_type.clone()),
-                })
-                .collect();
-        }
-        if roles.planner.is_none()
-            && let Some(planner) = self.goal.planner_model.as_ref()
-        {
-            roles.planner = Some(RoleAssignment::Detailed {
-                model: planner.model.clone(),
-                effort: None,
-                agent_type: Some(planner.agent_type.clone()),
-            });
-        }
+                    agent_type: Some(strategist.agent_type.clone()),
+                });
+            }
+            if roles.skeptics.is_empty() {
+                roles.skeptics = self
+                    .goal
+                    .skeptic_models
+                    .iter()
+                    .map(|skeptic| RoleAssignment::Detailed {
+                        model: skeptic.model.clone(),
+                        effort: None,
+                        agent_type: Some(skeptic.agent_type.clone()),
+                    })
+                    .collect();
+            }
+            if roles.planner.is_none()
+                && let Some(planner) = self.goal.planner_model.as_ref()
+            {
+                roles.planner = Some(RoleAssignment::Detailed {
+                    model: planner.model.clone(),
+                    effort: None,
+                    agent_type: Some(planner.agent_type.clone()),
+                });
+            }
+            roles
+        };
         let default_primary = crate::models::default_model();
         super::profile::ResolvedProfile::resolve(
             &roles,
@@ -1625,6 +1680,19 @@ impl Config {
         Ok((config, unrecognized_keys))
     }
     pub fn new_from_toml_cfg(raw_config: &toml::Value) -> Result<Self, String> {
+        let profile_aliases = present_profile_aliases(raw_config);
+        #[cfg(feature = "config-aliases-removed")]
+        if !profile_aliases.is_empty() {
+            let replacements = profile_aliases
+                .iter()
+                .map(|alias| format!("  {} -> {}", alias.legacy, alias.canonical))
+                .collect::<Vec<_>>()
+                .join("\n");
+            return Err(format!(
+                "legacy profile configuration keys are no longer supported:\n{replacements}\n\
+                 Run `gz config migrate --apply` in the affected project to migrate user and project config.toml files."
+            ));
+        }
         let raw_config = &xai_grok_login::expand_auth_alias(raw_config);
         let super::config_model_override_parse::ParsedModelOverrides {
             models: config_models,
@@ -1809,6 +1877,19 @@ impl Config {
                     format!("ui.status_line.{key}"),
                     super::config_model_override_parse::ConfigWarningKind::UnknownField,
                     "unrecognized config key".to_owned(),
+                ),
+            );
+        }
+        #[cfg(not(feature = "config-aliases-removed"))]
+        for alias in profile_aliases {
+            config.config_warnings.push(
+                super::config_model_override_parse::ConfigWarning::config_key(
+                    alias.legacy.to_owned(),
+                    super::config_model_override_parse::ConfigWarningKind::DeprecatedAlias,
+                    format!(
+                        "deprecated configuration key; use `{}` or run `gz config migrate --apply`",
+                        alias.canonical
+                    ),
                 ),
             );
         }

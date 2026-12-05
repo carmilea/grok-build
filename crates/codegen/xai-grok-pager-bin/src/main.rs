@@ -58,6 +58,7 @@ fn process_identity(command: Option<&Command>, is_interactive: bool) -> Option<P
         Some(Command::Login { .. }) => (Entrypoint::Cli, Interactivity::Interactive),
         Some(
             Command::Inspect { .. }
+            | Command::Config(_)
             | Command::Doctor(_)
             | Command::Leader(_)
             | Command::Logout
@@ -98,6 +99,7 @@ fn command_needs_pre_sandbox_policy_heal(command: Option<&Command>) -> bool {
         | Some(Command::Worktree(_)) => true,
         Some(
             Command::Inspect { .. }
+            | Command::Config(_)
             | Command::Doctor(_)
             | Command::Leader(_)
             | Command::Logout
@@ -2211,6 +2213,10 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
     let update_config = build_update_config();
     if let Some(command) = args.command.take() {
         match command {
+            Command::Config(config_args) => {
+                init_tracing_simple("cli");
+                return xai_grok_pager::config_cmd::run(config_args);
+            }
             Command::Version { json } => {
                 if json {
                     let payload = serde_json::json!({

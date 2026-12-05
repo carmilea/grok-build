@@ -27,6 +27,8 @@ pub enum ConfigWarningKind {
     InvalidValue,
     /// Legacy alias given alongside its canonical key; alias skipped.
     DuplicateAlias,
+    /// First-release profile alias; use the named typed replacement.
+    DeprecatedAlias,
     /// Entry value is not a TOML table; entry dropped.
     NotATable,
     /// Fields are individually valid but conflict (e.g. `auth_provider` shadowed by `api_key`/`env_key`); all fields kept, one is inert.

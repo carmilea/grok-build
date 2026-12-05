@@ -20,6 +20,7 @@ pub mod profile_aliases;
 #[cfg(test)]
 #[path = "profile_config_tests.rs"]
 mod profile_config_tests;
+pub mod profile_migration;
 pub(crate) mod proxy;
 pub(crate) mod proxy_headers;
 pub mod relay;

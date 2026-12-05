@@ -37,7 +37,7 @@ pub const CONFIG_ALIASES: &[ConfigAlias] = &[
         environment: Some("GROK_TURN_SUMMARY_MODEL"),
     },
     ConfigAlias {
-        legacy: "turn_summary.effort",
+        legacy: "turn_summary.reasoning_effort",
         canonical: "roles.turn_summary.effort",
         environment: Some("GROK_TURN_SUMMARY_EFFORT"),
     },
@@ -47,7 +47,7 @@ pub const CONFIG_ALIASES: &[ConfigAlias] = &[
         environment: Some("GROK_SESSION_RECAP_MODEL"),
     },
     ConfigAlias {
-        legacy: "session_recap.effort",
+        legacy: "session_recap.reasoning_effort",
         canonical: "roles.session_recap.effort",
         environment: Some("GROK_SESSION_RECAP_EFFORT"),
     },

@@ -68,6 +68,7 @@ impl RoleAssignment {
         match self {
             Self::Inherit(value) if value == "inherit" => None,
             Self::Inherit(value) => Some(value),
+            Self::Detailed { model, .. } if model == "inherit" => None,
             Self::Detailed { model, .. } => Some(model),
         }
     }

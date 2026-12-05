@@ -94,6 +94,11 @@ serial_test = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 
 [features]
+# Following-release switch: old profile keys fail with migration guidance.
+config-aliases-removed = [
+    "xai-grok-pager/config-aliases-removed",
+    "xai-grok-shell/config-aliases-removed",
+]
 default = [
     "stock",
     "jemalloc",

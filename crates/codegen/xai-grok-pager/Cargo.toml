@@ -244,6 +244,8 @@ path = "tests/settings_e2e.rs"
 workspace = true
 
 [features]
+# Build the following-release configuration behavior through the shell.
+config-aliases-removed = ["xai-grok-shell/config-aliases-removed"]
 default = [
     "jemalloc",
     "sandbox-enforce",

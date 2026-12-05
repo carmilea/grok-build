@@ -6,6 +6,8 @@ use std::path::PathBuf;
 /// Top-level commands for the pager binary.
 #[derive(Debug, Clone, Subcommand)]
 pub enum Command {
+    /// Inspect or migrate Grokzilla configuration
+    Config(ConfigArgs),
     /// Run Grokzilla without the interactive UI
     Agent(Box<AgentArgs>),
     /// Show the configuration Grokzilla discovers for this directory
@@ -143,6 +145,25 @@ See ~/.grok/README.md for more information.
     /// Disabled when `[dashboard].enabled = false` in `~/.grok/config.toml` or when the `GROK_AGENT_DASHBOARD=0` env var is set.
     Dashboard,
 }
+#[derive(Debug, clap::Args, Clone)]
+pub struct ConfigArgs {
+    #[command(subcommand)]
+    pub command: ConfigCommand,
+}
+
+#[derive(Debug, Subcommand, Clone)]
+pub enum ConfigCommand {
+    /// Rewrite legacy profile keys in user and discovered project TOML files
+    Migrate {
+        /// Preview changes without writing files or backups (the default)
+        #[arg(long, conflicts_with = "apply")]
+        dry_run: bool,
+        /// Back up and rewrite every file containing a legacy key
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
 /// Arguments for the `wrap` subcommand: the command to run, then its args.
 #[derive(Debug, clap::Args, Clone)]
 pub struct WrapArgs {
@@ -1057,6 +1078,26 @@ mod tests {
         let help = String::from_utf8(help).unwrap();
         let legacy_product = regex::Regex::new(r"\bGrok\b").unwrap();
         assert!(!legacy_product.is_match(&help), "stale CLI copy: {help}");
+    }
+
+    #[test]
+    fn config_migrate_parses_dry_run_and_apply_as_exclusive_modes() {
+        for argv in [
+            vec!["gz", "config", "migrate"],
+            vec!["gz", "config", "migrate", "--dry-run"],
+            vec!["gz", "config", "migrate", "--apply"],
+        ] {
+            let args = PagerArgs::try_parse_from(argv).unwrap();
+            assert!(matches!(
+                args.command,
+                Some(Command::Config(ConfigArgs {
+                    command: ConfigCommand::Migrate { .. }
+                }))
+            ));
+        }
+        assert!(
+            PagerArgs::try_parse_from(["gz", "config", "migrate", "--dry-run", "--apply"]).is_err()
+        );
     }
 
     #[test]
