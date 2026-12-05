@@ -1624,6 +1624,51 @@ pub(crate) async fn run(
             .as_ref()
             .and_then(|s| s.consent_gate.as_ref()),
     );
+    {
+        use super::start_splash::{
+            SkipConditions, SplashMode, config_bool, last_splash_version, record_splash_version,
+            reduced_motion_from_env, skip_reason,
+        };
+        use std::io::IsTerminal;
+        let mode = SplashMode::from_config(effective_config);
+        let current_version = xai_grok_version::installed();
+        let last_version = last_splash_version();
+        let color_level = crate::theme::color_support::get();
+        let interactive = app.ready_for_startup_typeahead()
+            && args.initial_prompt().is_none()
+            && matches!(
+                materialized,
+                crate::app::session_startup::MaterializedStartup::NewAuto
+            )
+            && !term_state.screen_mode.is_minimal();
+        let conditions = SkipConditions {
+            // Native stderr is redirected to a log file before this loop;
+            // inspect the duplicated fd that the frame writer actually uses.
+            output_is_terminal: xai_tty_utils::dup_tui_stderr()
+                .map(|output| output.is_terminal())
+                .unwrap_or(false),
+            interactive,
+            quiet_startup: config_bool(effective_config, "quiet_startup"),
+            no_color: std::env::var_os("NO_COLOR").is_some()
+                || color_level == crate::theme::color_support::ColorLevel::None,
+            reduced_motion: config_bool(effective_config, "reduced_motion")
+                || reduced_motion_from_env(),
+        };
+        let skipped = skip_reason(mode, conditions, last_version.as_deref(), &current_version);
+        crate::unified_log::info(
+            "start splash launch decision",
+            None,
+            Some(serde_json::json!({
+                "mode": format!("{mode:?}"),
+                "conditions": format!("{conditions:?}"),
+                "skipped": format!("{skipped:?}"),
+            })),
+        );
+        if skipped.is_none() {
+            app.start_splash = Some(super::start_splash::StartSplash::start());
+            record_splash_version(&current_version);
+        }
+    }
     let mut startup_typeahead = std::mem::take(&mut term_state.startup_typeahead);
     if app.ready_for_startup_typeahead() {
         replay_startup_typeahead(&input_tx, &mut startup_typeahead);

@@ -10,6 +10,35 @@ use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 #[test]
+fn splash_key_skips_without_consuming_typeahead() {
+    let mut app = test_app();
+    app.welcome_prompt_focused = true;
+    app.start_splash = Some(crate::app::start_splash::StartSplash::pinned_for_test());
+    let outcome = app.handle_input(&Event::Key(KeyEvent::new(
+        KeyCode::Char('h'),
+        KeyModifiers::NONE,
+    )));
+    assert!(app.start_splash.is_none());
+    assert_eq!(app.welcome_prompt.text(), "");
+    assert!(matches!(
+        outcome,
+        InputOutcome::ActionThenForward(Action::LeaveHome)
+    ));
+}
+
+#[test]
+fn splash_non_text_key_also_skips() {
+    let mut app = test_app();
+    app.start_splash = Some(crate::app::start_splash::StartSplash::pinned_for_test());
+    app.handle_input(&Event::Key(KeyEvent::new(
+        KeyCode::Left,
+        KeyModifiers::NONE,
+    )));
+    assert!(app.start_splash.is_none());
+    assert_eq!(app.welcome_prompt.text(), "");
+}
+
+#[test]
 fn welcome_show_toast_scrubs_control_chars() {
     let mut app = test_app();
     assert!(matches!(app.active_view, ActiveView::Welcome));
@@ -266,6 +295,7 @@ pub(crate) fn test_app() -> AppView {
         dashboard_session_picker: None,
         session_picker_entries_query: None,
         session_picker_pending_delete: None,
+        start_splash: None,
         welcome_tick: 0,
         welcome_shimmer_frame: 0,
         startup_warnings: Vec::new(),

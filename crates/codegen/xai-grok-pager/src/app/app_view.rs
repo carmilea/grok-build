@@ -815,6 +815,8 @@ pub struct AppView {
     /// Via [`crate::views::session_picker::effective_filter_query`], skips the local fuzzy re-filter for server search results.
     pub session_picker_entries_query: Option<String>,
     pub session_picker_pending_delete: Option<crate::views::session_picker::PendingDelete>,
+    /// Loading-concurrent start animation over the ordinary welcome header.
+    pub(crate) start_splash: Option<super::start_splash::StartSplash>,
     /// Tick counter for welcome screen spinner animation.
     pub welcome_tick: u64,
     /// Last shimmer frame drawn on the welcome screen.
@@ -1394,6 +1396,7 @@ impl AppView {
             tips: Vec::new(),
             tip: None,
             welcome_prompt,
+            start_splash: None,
             slash_mru,
             command_tags,
             welcome_prompt_focused: true,
@@ -2230,6 +2233,11 @@ impl AppView {
             matches!(ev, Event::Paste(_)) || paste_provenance == PasteProvenance::Terminal,
             "non-paste events cannot carry paste provenance"
         );
+        // Skipping never consumes the key: printable typeahead continues into
+        // the welcome prompt and control keys retain their normal meaning.
+        if matches!(ev, Event::Key(key) if key.kind != KeyEventKind::Release) {
+            self.start_splash = None;
+        }
         let normalized = self.keyboard_normalizer.rescue(ev);
         let ev: &Event = &normalized;
         let key_event = match ev {
@@ -4590,14 +4598,27 @@ impl AppView {
                             if let Some(panel) = &scroll_debug_panel {
                                 panel.render(full_area, f.buffer_mut());
                             }
+                            if let Some(splash) = self.start_splash.as_ref() {
+                                crate::render::splash::render_splash(
+                                    view_area,
+                                    f.buffer_mut(),
+                                    &theme,
+                                    splash.glyphs,
+                                    splash.color_level,
+                                    splash.elapsed(),
+                                );
+                            }
                             let has_cloud_modal = false;
                             let has_remote_modal = false;
-                            let cursor =
-                                if has_cloud_modal || has_remote_modal || self.tutorial.is_some() {
-                                    None
-                                } else {
-                                    result.cursor_pos
-                                };
+                            let cursor = if has_cloud_modal
+                                || has_remote_modal
+                                || self.tutorial.is_some()
+                                || self.start_splash.is_some()
+                            {
+                                None
+                            } else {
+                                result.cursor_pos
+                            };
                             let on_url = self.welcome_auth_url_rect.as_ref().is_some_and(|r| {
                                 matches!(self.auth_state, AuthState::Authenticating { .. })
                                     && self.last_mouse_pos.is_some_and(|(mx, my)| {
@@ -5199,6 +5220,16 @@ impl AppView {
     pub fn tick(&mut self) -> bool {
         self.fps_hud.note_tick();
         let mut needs_redraw = false;
+        if self
+            .start_splash
+            .as_ref()
+            .is_some_and(super::start_splash::StartSplash::finished)
+        {
+            self.start_splash = None;
+            needs_redraw = true;
+        } else if self.start_splash.is_some() {
+            needs_redraw = true;
+        }
         needs_redraw |= self.minimal_state.needs_frames();
         needs_redraw |= self.poll_clipboard_focus_tip();
         if matches!(self.active_view, ActiveView::Welcome) {
@@ -5553,6 +5584,9 @@ impl AppView {
         self.view_tick_demand().max(self.status_line_tick_demand())
     }
     fn view_tick_demand(&self) -> TickDemand {
+        if self.start_splash.is_some() {
+            return TickDemand::Fast;
+        }
         if self.pending_action.is_some() {
             return TickDemand::Fast;
         }
