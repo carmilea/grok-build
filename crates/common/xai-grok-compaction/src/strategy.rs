@@ -279,9 +279,12 @@ impl StrategyRegistry {
                     .await?;
                 let entries = ground_summary(&raw, chunk);
                 if entries.is_empty() {
-                    return Err(CompactionError::UngroundedSummary);
+                    let fallback =
+                        source_fallback(chunk).ok_or(CompactionError::UngroundedSummary)?;
+                    segment_summaries.push(render_grounded(&[fallback]));
+                } else {
+                    segment_summaries.push(render_grounded(&entries));
                 }
-                segment_summaries.push(render_grounded(&entries));
             }
             let raw = summarizer
                 .summarize(SummaryRequest {
@@ -292,7 +295,7 @@ impl StrategyRegistry {
                 .await?;
             let mut entries = ground_summary(&raw, &source);
             if entries.is_empty() {
-                return Err(CompactionError::UngroundedSummary);
+                entries.push(source_fallback(&source).ok_or(CompactionError::UngroundedSummary)?);
             }
             let index = (0..segment_summaries.len())
                 .map(|index| format!("Segment {}: source window {}", index + 1, index + 1))
@@ -316,30 +319,10 @@ impl StrategyRegistry {
                 .await?;
             let entries = ground_summary(&raw, &source);
             if entries.is_empty() {
-                if !matches!(
-                    strategy,
-                    CompactionStrategy::Summary
-                        | CompactionStrategy::Transcript
-                        | CompactionStrategy::Segments
-                ) {
+                if strategy == CompactionStrategy::Handoff {
                     return Err(CompactionError::UngroundedSummary);
                 }
-                let text = source
-                    .iter()
-                    .map(|item| item.text())
-                    .filter(|text| !text.trim().is_empty())
-                    .collect::<Vec<_>>()
-                    .join("\n\n")
-                    .chars()
-                    .take(8_000)
-                    .collect::<String>();
-                if text.is_empty() {
-                    return Err(CompactionError::UngroundedSummary);
-                }
-                vec![GroundedSummary {
-                    text: format!("Source-grounded compacted context\n{text}"),
-                    source_indices: (0..source.len()).collect(),
-                }]
+                vec![source_fallback(&source).ok_or(CompactionError::UngroundedSummary)?]
             } else {
                 entries
             }
@@ -384,6 +367,22 @@ impl StrategyRegistry {
             },
         })
     }
+}
+
+fn source_fallback<I: RegistryItem>(source: &[I]) -> Option<GroundedSummary> {
+    let text = source
+        .iter()
+        .map(|item| item.text())
+        .filter(|text| !text.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+        .chars()
+        .take(8_000)
+        .collect::<String>();
+    (!text.is_empty()).then(|| GroundedSummary {
+        text: format!("Source-grounded compacted context\n{text}"),
+        source_indices: (0..source.len()).collect(),
+    })
 }
 
 /// Split raw model output into paragraphs, deterministically attach every source

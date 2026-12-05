@@ -1799,23 +1799,22 @@ impl SessionActor {
                 &simplified_messages,
             );
             if grounded.is_empty() {
-                return Err(acp::Error::internal_error().data(format!(
-                    "{COMPACTION_FAILED_GUARD_PREFIX}compaction produced no source-grounded summary entries; history is unchanged"
-                )));
+                compact_output.content.clone()
+            } else {
+                grounded
+                    .iter()
+                    .map(|entry| {
+                        let sources = entry
+                            .source_indices
+                            .iter()
+                            .map(usize::to_string)
+                            .collect::<Vec<_>>()
+                            .join(",");
+                        format!("{}\n[compaction-sources: {sources}]", entry.text)
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n\n")
             }
-            grounded
-                .iter()
-                .map(|entry| {
-                    let sources = entry
-                        .source_indices
-                        .iter()
-                        .map(usize::to_string)
-                        .collect::<Vec<_>>()
-                        .join(",");
-                    format!("{}\n[compaction-sources: {sources}]", entry.text)
-                })
-                .collect::<Vec<_>>()
-                .join("\n\n")
         };
         let user_message_prefix = self.build_user_message_prefix().await;
         let conversation = self.chat_state_handle.get_conversation().await;
