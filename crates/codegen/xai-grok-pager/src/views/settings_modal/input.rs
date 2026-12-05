@@ -28,6 +28,10 @@ pub fn handle_settings_key(state: &mut SettingsModalState, key: &KeyEvent) -> Se
         return SettingsKeyOutcome::Close;
     }
 
+    if let Some(outcome) = super::options_panel::handle_options_key(state, key) {
+        return outcome;
+    }
+
     match state.state.mode_kind() {
         SettingsModeKind::Browse => handle_browse(state, key),
         SettingsModeKind::FilterFocused => handle_filter_focused(state, key),
@@ -834,6 +838,10 @@ pub fn handle_settings_mouse(
     if state.state.mode_kind() == SettingsModeKind::PickingGroup {
         let outcome = handle_group_mouse(state, kind, column, row);
         return upgrade_if_breadcrumb_flipped(outcome, breadcrumb_hover_flipped);
+    }
+
+    if let Some(outcome) = super::options_panel::handle_options_mouse(state, kind, column, row) {
+        return outcome;
     }
 
     let on_list = rect_contains(state.list_area, column, row);

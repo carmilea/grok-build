@@ -16,7 +16,7 @@ use crate::views::modal_window::ModalWindowState;
 use xai_grok_shell::agent::config::UiConfig;
 
 /// Public display title of the modal, also used by `views/modal.rs::ActiveModal::message` so renames stay in one place.
-pub const MODAL_TITLE: &str = "Settings";
+pub const MODAL_TITLE: &str = "Options";
 
 /// Width of the `"─ "` leading decoration before the title in the modal's top border.
 /// Used to compute the breadcrumb hit-rect x offset.
@@ -160,6 +160,7 @@ pub(crate) struct RowVisibility {
 
 /// Settings modal state. Boxed inside `ActiveModal::Settings` to avoid clippy `large_enum_variant`.
 pub struct SettingsModalState {
+    pub(super) options: super::options_panel::OptionsPanelState,
     pub window: ModalWindowState,
     pub registry: Arc<SettingsRegistry>,
     /// `UiConfig` snapshot, refreshed by the dispatcher on mutations.
@@ -242,6 +243,7 @@ impl SettingsModalState {
             .unwrap_or(0);
         let filtered_cache = compute_filtered(&rows, &registry, "");
         Self {
+            options: super::options_panel::OptionsPanelState::default(),
             window: ModalWindowState::new(),
             registry,
             ui_snapshot,
@@ -267,6 +269,25 @@ impl SettingsModalState {
             picker_last_click: None,
             visibility,
         }
+    }
+
+    /// Mount the stage 3b browser with a snapshot of session and persisted usage.
+    pub fn enable_options_panel(&mut self, live: super::OptionsLiveStrip) {
+        self.options.enabled = true;
+        self.options.live = live;
+    }
+
+    pub fn options_panel_enabled(&self) -> bool {
+        self.options.enabled
+    }
+
+    pub fn set_option_sources(&mut self, sources: super::OptionSources) {
+        self.options.sources = sources;
+    }
+
+    /// TOML and the pull-down menu own Esc before the modal chrome does.
+    pub fn options_overlay_open(&self) -> bool {
+        self.options.enabled && (self.options.toml_preview || self.options.menu_open)
     }
 
     /// Why a Browse row cannot be edited (`None` means editable).
@@ -397,6 +418,20 @@ impl SettingsModalState {
         self.state.filter.set_text(query);
         self.invalidate_filter();
         self.clamp_selected_to_visible();
+    }
+
+    /// Whether the active inline editor contains a value not yet dispatched for persistence.
+    pub fn has_unsaved_changes(&self) -> bool {
+        let (key, buffer) = match &self.state.mode {
+            SettingsMode::EditingString { key, editor, .. } => (*key, editor.text()),
+            SettingsMode::EditingInt { key, buffer, .. } => (*key, buffer.as_str()),
+            _ => return false,
+        };
+        match self.value_for(key) {
+            Some(SettingValue::String(current)) => current != buffer,
+            Some(SettingValue::Int(current)) => current.to_string() != buffer,
+            _ => false,
+        }
     }
 
     pub fn editing_buffer(&self) -> Option<&str> {
@@ -906,6 +941,20 @@ fn build_rows(registry: &SettingsRegistry, visibility: RowVisibility) -> Vec<Row
         }
     }
     rows
+}
+
+/// Construct a typed write for compare/copy without bypassing the registry value kinds.
+pub(super) fn action_for_setting_value(
+    key: SettingKey,
+    value: SettingValue,
+    snapshot: &PagerLocalSnapshot,
+) -> Option<Action> {
+    match value {
+        SettingValue::Bool(value) => action_for_bool(key, value),
+        SettingValue::String(value) => action_for_string(key, value, snapshot),
+        SettingValue::Enum(value) => action_for_enum_commit(key, value),
+        SettingValue::Int(value) => action_for_int(key, value),
+    }
 }
 
 /// Construct the typed `Action::Set*` for a Bool setting.

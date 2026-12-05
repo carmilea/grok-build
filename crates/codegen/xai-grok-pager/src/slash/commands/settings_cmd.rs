@@ -1,4 +1,4 @@
-//! `/settings`: open the settings modal.
+//! `/settings` and `/options`: open the unified options panel.
 //!
 //! There is no direct jump to one setting: args are silently discarded and the modal always opens.
 //! Use the in-modal `/` filter to search.
@@ -12,7 +12,7 @@ impl SlashCommand for SettingsCommand {
     slash_meta! {
         name: "settings",
         aliases: ["config", "options", "preferences", "prefs"],
-        description: "Open the settings modal",
+        description: "Open the options panel",
         usage: "/settings",
     }
 

@@ -22,6 +22,13 @@ impl StateReader {
         Ok(reader)
     }
 
+    /// Synchronous read-only open for UI snapshot assembly outside a Tokio worker.
+    pub fn open_blocking(path: impl AsRef<Path>) -> Result<Self> {
+        let reader = Self::new(path.as_ref().to_path_buf());
+        Store::open_readonly(&reader.path)?;
+        Ok(reader)
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -88,6 +95,20 @@ impl StateReader {
 
     pub async fn usage_totals(&self, since_ms: Option<i64>) -> Result<UsageTotals> {
         self.read(move |store| store.usage_totals(since_ms)).await
+    }
+
+    /// Read aggregate usage without spawning work; intended for one-shot UI snapshots.
+    pub fn usage_totals_blocking(&self, since_ms: Option<i64>) -> Result<UsageTotals> {
+        Store::open_readonly(&self.path)?.usage_totals(since_ms)
+    }
+
+    /// Recent attempts in chronological order for meters and sparklines.
+    pub fn recent_usage_blocking(
+        &self,
+        since_ms: Option<i64>,
+        limit: usize,
+    ) -> Result<Vec<UsageAttempt>> {
+        Store::open_readonly(&self.path)?.recent_usage_attempts(since_ms, limit)
     }
 
     pub async fn catalog(&self, provider: impl Into<String>) -> Result<Option<ModelCatalog>> {

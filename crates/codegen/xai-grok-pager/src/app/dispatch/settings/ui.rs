@@ -156,8 +156,99 @@ pub(in crate::app::dispatch) fn dispatch_open_howto_guides(app: &mut AppView) ->
     vec![]
 }
 
-/// Open the settings modal. Reads the live `UiConfig` snapshot (sans-IO).
-/// Only one settings modal can be open; `debug_assert!` catches routing bugs.
+fn options_live_strip(
+    agent: &crate::app::agent_view::AgentView,
+) -> crate::views::settings_modal::OptionsLiveStrip {
+    let mut live = crate::views::settings_modal::OptionsLiveStrip {
+        context_percent: agent
+            .context_state
+            .as_ref()
+            .map(|context| context.usage_pct),
+        primary_model: agent.session.models.current_model_name(),
+        ..crate::views::settings_modal::OptionsLiveStrip::default()
+    };
+    let path = xai_grokzilla_state::default_db_path(&xai_grok_shell::util::grok_home::grok_home());
+    if !path.is_file() {
+        return live;
+    }
+    let since = chrono::Local::now()
+        .date_naive()
+        .and_hms_opt(0, 0, 0)
+        .and_then(|start| start.and_local_timezone(chrono::Local).single())
+        .map(|start| start.timestamp_millis());
+    let Ok(reader) = xai_grokzilla_state::StateReader::open_blocking(path) else {
+        return live;
+    };
+    let Ok(usage) = reader.usage_totals_blocking(since) else {
+        return live;
+    };
+    let cache_base = usage.cache_read_tokens.saturating_add(usage.input_tokens);
+    if cache_base > 0 {
+        let percent = ((usage.cache_read_tokens.saturating_mul(100) / cache_base).min(100)) as u8;
+        live.cache_percent = Some(percent);
+        live.cache_history = vec![percent];
+    }
+    live.primary_tokens = usage.input_tokens.saturating_add(usage.output_tokens);
+    if let Ok(attempts) = reader.recent_usage_blocking(since, 24) {
+        if !attempts.is_empty() {
+            live.primary_tokens = 0;
+            live.cache_history.clear();
+        }
+        for attempt in attempts {
+            let tokens = attempt.input_tokens.saturating_add(attempt.output_tokens);
+            if attempt.agent_id.is_some() {
+                live.other_role_tokens = live.other_role_tokens.saturating_add(tokens);
+            } else {
+                live.primary_tokens = live.primary_tokens.saturating_add(tokens);
+            }
+            let base = attempt
+                .cache_read_tokens
+                .saturating_add(attempt.input_tokens);
+            if base > 0 {
+                live.cache_history
+                    .push((attempt.cache_read_tokens.saturating_mul(100) / base).min(100) as u8);
+            }
+        }
+    }
+    live
+}
+
+fn option_sources(
+    registry: &crate::settings::SettingsRegistry,
+    cwd: &std::path::Path,
+) -> crate::views::settings_modal::OptionSources {
+    use crate::views::settings_modal::config_contains;
+
+    fn collect(
+        path: &std::path::Path,
+        registry: &crate::settings::SettingsRegistry,
+        output: &mut std::collections::HashSet<crate::settings::SettingKey>,
+    ) {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return;
+        };
+        let Ok(root) = text.parse::<toml::Value>() else {
+            return;
+        };
+        for meta in registry.all() {
+            if config_contains(&root, meta) {
+                output.insert(meta.key);
+            }
+        }
+    }
+
+    let mut sources = crate::views::settings_modal::OptionSources::default();
+    let user =
+        xai_grok_shell::util::grok_home::grok_home().join(xai_grok_config::USER_CONFIG_FILENAME);
+    collect(&user, registry, &mut sources.user);
+    for path in xai_grok_shell::config::find_project_configs(cwd) {
+        collect(&path, registry, &mut sources.project);
+    }
+    sources
+}
+
+/// Open the options panel. Reads live configuration and session state.
+/// Only one options surface can be open; `debug_assert!` catches routing bugs.
 /// When not on an agent view, switches to an existing agent or creates a placeholder session so the modal can mount.
 pub(in crate::app::dispatch) fn dispatch_open_settings(
     app: &mut AppView,
@@ -254,12 +345,16 @@ pub(in crate::app::dispatch) fn dispatch_open_settings(
         voice_stt_language: voice_stt_language_from_app,
         subagent_model_inheritance: subagent_model_inheritance_from_app,
     };
+    let live = options_live_strip(agent);
     let mut state = Box::new(SettingsModalState::new_with_row_visibility(
         registry,
         ui_snapshot,
         pager_snapshot,
         visibility,
     ));
+    state.enable_options_panel(live);
+    let sources = option_sources(&state.registry, &agent.session.cwd);
+    state.set_option_sources(sources);
     if let Some(key) = focus_key
         && state.focus_key(key)
     {

@@ -350,6 +350,20 @@ async fn usage_catalog_sessions_and_ledger_survive_reopen() {
         }
     );
     assert!(reader.catalog("xai").await.unwrap().is_some());
+    let recent = reader.recent_usage_blocking(None, 24).unwrap();
+    assert_eq!(recent.len(), 2);
+    assert!(
+        recent
+            .iter()
+            .any(|attempt| attempt.attempt_id == "accepted")
+    );
+    assert!(
+        recent
+            .iter()
+            .any(|attempt| attempt.attempt_id == "rejected")
+    );
+    assert_eq!(reader.recent_usage_blocking(None, 1).unwrap().len(), 1);
+    assert!(reader.recent_usage_blocking(None, 0).is_err());
     assert_eq!(reader.sessions().await.unwrap().len(), 1);
     assert_eq!(
         reader.ledger("session").await.unwrap().unwrap().objective,

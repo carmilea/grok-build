@@ -1,0 +1,34 @@
+---
+source: crates/codegen/xai-grok-pager/src/views/settings_modal/tests.rs
+expression: rendered
+---
+ Left   File   Profile   View   Help                                                        model: grok-4 mode: default
+╭ ¹ tables ─────────────────────────╮╭ ² options: Appearance ──────────────────────────────────────────────────────────╮
+│▾ Appearance                       ││› Compact mode                                             off  default          │
+│▸ Mouse                            ││  Default screen mode                                      Fullscreen ›  default │
+│▸ Editor & Input                   ││  Show timestamps                                          on  default           │
+│▸ Agent & Approval                 ││  Timeline sidebar                                         off  default          │
+│▸ Privacy                          ││  Dashboard preview                                        on  default           │
+│▸ Models                           ││  Snap prompt to top on send                               on  default           │
+│▸ Session                          ││  Disable vim input mode                                   on  default           │
+│▸ Advanced                         ││  Vim scrollback navigation                                off  default          │
+│                                   ││  Theme                                                    Grok Night ›  default │
+│                                   ││  Auto dark theme                                          Grok Night ›  default │
+│                                   ││  Auto light theme                                         Grok Day ›  default   │
+│                                   ││  Render Mermaid diagrams                                  Auto ›  default       │
+│                                   ││  Max thoughts width                                       120 ›  default        │
+│                                   ││  Show thinking blocks                                     on  default           │
+│                                   ││  Respect manual folds                                     off  default          │
+│                                   ││  Group tool calls                                         on  default           │
+│                                   ││  Collapsed edit blocks                                    off  default          │
+│                                   ││  Match display refresh rate                               on  default           │
+│                                   ││                                                                                 │
+│                                   ││╭ help ─────────────────────────────────────────────────────────────────────────╮│
+│                                   │││Reduce padding around messages for more content density. Auto-enabled while the││
+│                                   │││terminal is 20 rows or shorter.                                                ││
+│Tab switch · / search              ││╰───────────────────────────────────────────────────────────────────────────────╯│
+╰───────────────────────────────────╯╰─────────────────────────────────────────────────────────────────────────────────╯
+╭ ³ context ──────────────────────╮╭ ⁴ cache ──────────────────────────╮╭ ⁵ roles (tokens today) ──────────────────────╮
+│[####################------]  78%││hit 91% · recent requests          ││grok-4 12345  other roles 678                 │
+╰─────────────────────────────────╯╰───────────────────────────────────╯╰──────────────────────────────────────────────╯
+ 1Help  2Done  3TOML  4Edit  5Copy  6Compare  9Menu  10Quit

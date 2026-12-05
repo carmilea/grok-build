@@ -7789,3 +7789,232 @@ fn locked_coding_data_sharing_expanded_description_replaces_with_reason() {
         "unlocked expansion must not mention the team-admin lock: {text:?}"
     );
 }
+
+fn make_options_state() -> SettingsModalState {
+    let mut state = make_state();
+    state.enable_options_panel(super::OptionsLiveStrip {
+        context_percent: Some(78),
+        cache_percent: Some(91),
+        cache_history: vec![20, 40, 65, 91],
+        primary_tokens: 12_345,
+        other_role_tokens: 678,
+        primary_model: Some("grok-4".to_string()),
+    });
+    state
+}
+
+fn options_snapshot(state: &mut SettingsModalState, width: u16, height: u16) -> String {
+    let area = Rect::new(0, 0, width, height);
+    let mut buffer = Buffer::empty(area);
+    render_settings_modal(&mut buffer, area, state, false, None);
+    buffer
+        .content
+        .chunks(width as usize)
+        .map(|row| {
+            row.iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn options_panel_every_top_level_registry_row_is_reachable() {
+    let _guard = crate::theme::cache::pin_theme();
+    let mut state = make_options_state();
+    let keys: Vec<SettingKey> = state
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            RowEntry::Setting { key, .. } => Some(*key),
+            RowEntry::Header { .. } => None,
+        })
+        .collect();
+    assert!(!keys.is_empty());
+    for key in keys {
+        assert!(state.focus_key(key), "missing registry row {key}");
+        let rendered = options_snapshot(&mut state, 120, 30);
+        let label = state.registry.find(key).expect("registered").label;
+        assert!(
+            rendered.contains(label),
+            "{key} ({label}) not rendered:\n{rendered}"
+        );
+    }
+}
+
+#[test]
+fn options_panel_function_keys_preview_compare_and_copy_typed_value() {
+    let mut ui = UiConfig::default();
+    ui.compact_mode = true;
+    let mut state = SettingsModalState::new(
+        Arc::new(SettingsRegistry::defaults()),
+        ui,
+        PagerLocalSnapshot::default(),
+    );
+    state.enable_options_panel(super::OptionsLiveStrip::default());
+    assert!(state.focus_key("compact_mode"));
+    let out = handle_settings_key(
+        &mut state,
+        &KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE),
+    );
+    assert!(matches!(out, SettingsKeyOutcome::Changed));
+    assert!(state.options.compare);
+    let out = handle_settings_key(
+        &mut state,
+        &KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE),
+    );
+    assert!(matches!(out, SettingsKeyOutcome::Changed));
+    assert!(state.options.toml_preview);
+    let out = handle_settings_key(&mut state, &KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(matches!(out, SettingsKeyOutcome::Changed));
+    let out = handle_settings_key(
+        &mut state,
+        &KeyEvent::new(KeyCode::F(5), KeyModifiers::NONE),
+    );
+    assert!(matches!(
+        out,
+        SettingsKeyOutcome::Action(Action::SetCompactMode(false))
+    ));
+}
+
+#[test]
+fn options_panel_toml_and_dirty_state_are_explicit() {
+    let mut state = make_options_state();
+    assert!(state.focus_key("scroll_speed"));
+    let preview = super::options_panel::toml_preview(&state, "scroll_speed");
+    assert_eq!(preview, "[ui]\nscroll_speed = 50");
+    assert_eq!(
+        super::options_panel::toml_preview(&state, "contextual_hints.undo"),
+        "[ui.contextual_hints]\nundo = true"
+    );
+    let inheritance = super::options_panel::toml_preview(&state, "subagent_model_inheritance");
+    assert!(inheritance.starts_with("[features]\nsubagent_model_inheritance = "));
+    assert_eq!(
+        super::options_panel::toml_preview(&state, "display_refresh_auto_cadence"),
+        "[ui.display_refresh]\nauto_cadence_enabled = true"
+    );
+    let root: toml::Value = toml::from_str("[ui]\ncompact_mode = false\n").unwrap();
+    let meta = state.registry.find("compact_mode").unwrap();
+    assert!(super::config_contains(&root, meta));
+    state.options.sources.user.insert("compact_mode");
+    assert!(state.focus_key("compact_mode"));
+    assert_eq!(
+        super::options_panel::source_tag(&state, "compact_mode"),
+        "user"
+    );
+    state.options.sources.project.insert("compact_mode");
+    assert_eq!(
+        super::options_panel::source_tag(&state, "compact_mode"),
+        "project"
+    );
+    assert!(state.focus_key("scroll_speed"));
+    assert!(state.try_enter_editing_value());
+    let out = handle_settings_key(&mut state, &KeyEvent::new(KeyCode::Up, KeyModifiers::NONE));
+    assert!(matches!(out, SettingsKeyOutcome::Changed));
+    assert!(state.has_unsaved_changes());
+    let _ = handle_settings_key(&mut state, &KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(!state.has_unsaved_changes());
+}
+
+#[test]
+fn options_panel_mouse_key_bar_categories_and_mode_work() {
+    let mut state = make_options_state();
+    let _ = options_snapshot(&mut state, 120, 30);
+    let (rect, _) = state
+        .options
+        .action_rects
+        .iter()
+        .find(|(_, action)| *action == super::options_panel::PanelAction::Toml)
+        .copied()
+        .expect("TOML key");
+    let out = handle_settings_mouse(
+        &mut state,
+        MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        rect.x,
+        rect.y,
+    );
+    assert!(matches!(out, SettingsKeyOutcome::Changed));
+    assert!(state.options.toml_preview);
+    let _ = handle_settings_key(&mut state, &KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    let mode = state.options.mode_rect;
+    let out = handle_settings_mouse(
+        &mut state,
+        MouseEventKind::Down(crossterm::event::MouseButton::Left),
+        mode.x,
+        mode.y,
+    );
+    assert!(matches!(out, SettingsKeyOutcome::Changed));
+    assert!(matches!(
+        state.mode(),
+        SettingsModalMode::PickingEnum {
+            key: "permission_mode",
+            ..
+        }
+    ));
+}
+
+#[test]
+fn options_panel_locked_rows_keep_inline_source_markers() {
+    let _guard = crate::theme::cache::pin_theme();
+    let mut state = make_options_state();
+    assert!(state.focus_key("coding_data_sharing"));
+    let rendered = options_snapshot(&mut state, 120, 30);
+    assert!(rendered.lines().any(|line| {
+        line.contains("Coding data") && line.contains("Opt out") && line.contains('›')
+    }));
+    state.pager_snapshot.coding_data_sharing_lock = Some(CodingDataSharingLock::Zdr);
+    let rendered = options_snapshot(&mut state, 120, 30);
+    assert!(rendered.lines().any(|line| {
+        line.contains("Coding data") && line.contains("ZDR") && !line.contains('›')
+    }));
+    state.pager_snapshot.coding_data_sharing_lock = Some(CodingDataSharingLock::TeamManaged);
+    let rendered = options_snapshot(&mut state, 120, 30);
+    assert!(rendered.lines().any(|line| {
+        line.contains("Coding data") && line.contains("Admin Managed") && !line.contains('›')
+    }));
+}
+
+#[test]
+fn options_panel_snapshots_per_theme_and_no_color() {
+    let _guard = crate::theme::cache::pin_theme();
+    for (name, kind) in [
+        ("groknight", crate::theme::ThemeKind::GrokNight),
+        ("grokday", crate::theme::ThemeKind::GrokDay),
+        ("tokyonight", crate::theme::ThemeKind::TokyoNight),
+    ] {
+        crate::theme::cache::set(kind);
+        crate::theme::color_support::set_level_for_test(
+            crate::theme::color_support::ColorLevel::TrueColor,
+        );
+        let mut state = make_options_state();
+        insta::assert_snapshot!(
+            format!("options_panel_{name}"),
+            options_snapshot(&mut state, 120, 30)
+        );
+    }
+    crate::theme::color_support::set_level_for_test(crate::theme::color_support::ColorLevel::None);
+    let mut state = make_options_state();
+    let rendered = options_snapshot(&mut state, 120, 30);
+    assert!(
+        rendered.contains("78%") && rendered.contains("91%"),
+        "no-color meters lost their text:\n{rendered}"
+    );
+    insta::assert_snapshot!("options_panel_no_color", rendered);
+}
+
+#[test]
+fn options_panel_narrow_fallback_uses_one_pane_and_hides_live_strip() {
+    let _guard = crate::theme::cache::pin_theme();
+    let mut state = make_options_state();
+    let rendered = options_snapshot(&mut state, 72, 24);
+    assert!(!rendered.contains("³ context"));
+    assert!(rendered.contains("² options"));
+    let out = handle_settings_key(&mut state, &KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
+    assert!(matches!(out, SettingsKeyOutcome::Changed));
+    let rendered = options_snapshot(&mut state, 72, 24);
+    assert!(rendered.contains("¹ tables"));
+    assert!(!rendered.contains("² options"));
+}

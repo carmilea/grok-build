@@ -37,6 +37,16 @@ pub fn render_settings_modal(
     compact: bool,
     overlay: Option<&ResetConfirmOverlay<'_>>,
 ) -> bool {
+    if overlay.is_none()
+        && state.options_panel_enabled()
+        && matches!(
+            state.state.mode_kind(),
+            SettingsModeKind::Browse | SettingsModeKind::FilterFocused
+        )
+    {
+        super::options_render::render_options_panel(buf, full_area, state);
+        return false;
+    }
     let theme = Theme::current();
     let confirm_shortcuts = build_reset_confirm_shortcuts();
     let normal_shortcuts = build_shortcuts(state);
@@ -47,10 +57,17 @@ pub fn render_settings_modal(
     };
 
     // Breadcrumb title for sub-modes: "Settings › <label>".
+    let dirty = state.options_panel_enabled() && state.has_unsaved_changes();
+    let dirty_suffix = if dirty { " *" } else { "" };
+    let surface_title = if state.options_panel_enabled() {
+        MODAL_TITLE
+    } else {
+        "Settings"
+    };
     let breadcrumb_owned: String;
     let title: &str = if let Some(o) = overlay {
         breadcrumb_owned = format!(
-            "{MODAL_TITLE} {} {}",
+            "{surface_title} {} {}",
             crate::glyphs::chevron(),
             o.breadcrumb_suffix
         );
@@ -59,33 +76,45 @@ pub fn render_settings_modal(
         match &state.state.mode {
             SettingsMode::PickingEnum { key, .. } => {
                 if let Some(meta) = state.registry.find(key) {
-                    breadcrumb_owned =
-                        format!("{MODAL_TITLE} {} {}", crate::glyphs::chevron(), meta.label);
+                    breadcrumb_owned = format!(
+                        "{surface_title} {} {}{}",
+                        crate::glyphs::chevron(),
+                        meta.label,
+                        dirty_suffix
+                    );
                     &breadcrumb_owned
                 } else {
-                    MODAL_TITLE
+                    surface_title
                 }
             }
 
             SettingsMode::EditingString { key, .. } | SettingsMode::EditingInt { key, .. } => {
                 if let Some(meta) = state.registry.find(key) {
-                    breadcrumb_owned =
-                        format!("{MODAL_TITLE} {} {}", crate::glyphs::chevron(), meta.label);
+                    breadcrumb_owned = format!(
+                        "{surface_title} {} {}{}",
+                        crate::glyphs::chevron(),
+                        meta.label,
+                        dirty_suffix
+                    );
                     &breadcrumb_owned
                 } else {
-                    MODAL_TITLE
+                    surface_title
                 }
             }
             SettingsMode::PickingGroup { key, .. } => {
                 if let Some(meta) = state.registry.find(key) {
-                    breadcrumb_owned =
-                        format!("{MODAL_TITLE} {} {}", crate::glyphs::chevron(), meta.label);
+                    breadcrumb_owned = format!(
+                        "{surface_title} {} {}{}",
+                        crate::glyphs::chevron(),
+                        meta.label,
+                        dirty_suffix
+                    );
                     &breadcrumb_owned
                 } else {
-                    MODAL_TITLE
+                    surface_title
                 }
             }
-            _ => MODAL_TITLE,
+            _ => surface_title,
         }
     };
 
@@ -141,6 +170,7 @@ pub fn render_settings_modal(
 
     let Some(ModalContentArea {
         content: content_area,
+        footer: footer_area,
         ..
     }) =
         modal_window::render_modal_window(buf, full_area, &mut state.window, &modal_config, &theme)
@@ -159,6 +189,7 @@ pub fn render_settings_modal(
         // Confirmation overlay replaces the search bar; the row list renders dimmed underneath
         // Hit-rects reset so clicks only route to the y/n footer buttons
         render_reset_confirm_overlay(buf, content_area, state, &theme, o);
+        buf.set_style(footer_area, Style::default().remove_modifier(Modifier::DIM));
         return true;
     }
 

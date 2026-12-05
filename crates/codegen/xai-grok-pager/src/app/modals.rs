@@ -397,13 +397,15 @@ impl AgentView {
         // Settings: route through ModalWindow chrome, then delegate.
         if let ActiveModal::Settings { state } = modal {
             // Sub-mode short-circuit: FilterFocused, PickingEnum, PickingGroup, and EditingValue handle their own Esc and keystrokes
-            if matches!(
-                state.mode(),
-                crate::views::settings_modal::SettingsModalMode::FilterFocused
-                    | crate::views::settings_modal::SettingsModalMode::PickingEnum { .. }
-                    | crate::views::settings_modal::SettingsModalMode::PickingGroup { .. }
-                    | crate::views::settings_modal::SettingsModalMode::EditingValue { .. }
-            ) {
+            if state.options_overlay_open()
+                || matches!(
+                    state.mode(),
+                    crate::views::settings_modal::SettingsModalMode::FilterFocused
+                        | crate::views::settings_modal::SettingsModalMode::PickingEnum { .. }
+                        | crate::views::settings_modal::SettingsModalMode::PickingGroup { .. }
+                        | crate::views::settings_modal::SettingsModalMode::EditingValue { .. }
+                )
+            {
                 let out = crate::views::settings_modal::handle_settings_key(state, key);
                 return apply_settings_outcome(self, out);
             }

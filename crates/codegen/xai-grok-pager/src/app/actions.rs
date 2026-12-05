@@ -597,7 +597,7 @@ pub enum Action {
     PreviewAutoDarkTheme(String),
     /// Preview `auto_light_theme` without persisting.
     PreviewAutoLightTheme(String),
-    /// Open the settings modal (F2, `/settings`, command palette).
+    /// Open the options panel (F2, `/settings`, `/options`, command palette).
     /// If already open, closes it instead of stacking.
     OpenSettings,
     /// Open settings on a registry key: its chooser, or the browse row when the setting is locked.

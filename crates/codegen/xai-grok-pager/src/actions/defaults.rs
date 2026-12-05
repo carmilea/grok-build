@@ -842,7 +842,7 @@ pub(super) fn default_actions(
         ActionDef {
             id: ActionId::OpenSettings,
             label: "settings",
-            description: "Open the settings modal",
+            description: "Open the options panel",
             default_key: key!(F(2)),
             alt_keys: vec![key!(',', CONTROL), key!(',', SUPER)],
             category: Category::GettingStarted,

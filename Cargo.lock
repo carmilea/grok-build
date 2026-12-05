@@ -14331,6 +14331,7 @@ dependencies = [
  "xai-grok-version",
  "xai-grok-voice",
  "xai-grok-workspace",
+ "xai-grokzilla-state",
  "xai-hooks-plugins-types",
  "xai-interjection-core",
  "xai-prompt-queue",

@@ -20,6 +20,8 @@
 //! Esc-in-FilterFocused exits filter mode without closing.
 
 mod input;
+mod options_panel;
+mod options_render;
 mod render;
 mod state;
 
@@ -27,6 +29,8 @@ mod state;
 mod tests;
 
 pub use input::{handle_settings_key, handle_settings_mouse, handle_settings_paste};
+pub(crate) use options_panel::config_contains;
+pub use options_panel::{OptionSources, OptionsLiveStrip};
 pub use render::{ResetConfirmOverlay, render_settings_modal};
 #[allow(unused_imports)] // re-export for crate path; used by settings/registry tests
 pub(crate) use state::{MAX_PICKER_CHOICES, RowVisibility};

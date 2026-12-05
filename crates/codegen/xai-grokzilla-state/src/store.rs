@@ -467,6 +467,46 @@ impl Store {
             .map_err(Into::into)
     }
 
+    pub(crate) fn recent_usage_attempts(
+        &self,
+        since_ms: Option<i64>,
+        limit: usize,
+    ) -> Result<Vec<UsageAttempt>> {
+        if limit == 0 || limit > 1000 {
+            return Err(StateError::Invalid(
+                "usage history limit must be between 1 and 1000".into(),
+            ));
+        }
+        let mut statement = self.conn.prepare(
+            "SELECT attempt_id, session_id, run_id, agent_id, provider, model, accepted,
+                    input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+                    reasoning_tokens, cost_usd_ticks, created_at_ms
+             FROM usage_attempts WHERE (?1 IS NULL OR created_at_ms >= ?1)
+             ORDER BY created_at_ms DESC LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![since_ms, as_i64(limit as u64)?], |row| {
+            Ok(UsageAttempt {
+                attempt_id: row.get(0)?,
+                session_id: row.get(1)?,
+                run_id: row.get(2)?,
+                agent_id: row.get(3)?,
+                provider: row.get(4)?,
+                model: row.get(5)?,
+                accepted: row.get::<_, i64>(6)? != 0,
+                input_tokens: nonnegative(row.get::<_, i64>(7)?),
+                output_tokens: nonnegative(row.get::<_, i64>(8)?),
+                cache_read_tokens: nonnegative(row.get::<_, i64>(9)?),
+                cache_write_tokens: nonnegative(row.get::<_, i64>(10)?),
+                reasoning_tokens: nonnegative(row.get::<_, i64>(11)?),
+                cost_usd_ticks: row.get(12)?,
+                created_at_ms: row.get(13)?,
+            })
+        })?;
+        let mut attempts = collect_rows(rows)?;
+        attempts.reverse();
+        Ok(attempts)
+    }
+
     pub(crate) fn put_catalog(&mut self, catalog: ModelCatalog) -> Result<()> {
         self.write(|tx| {
             let json = serde_json::to_string(&catalog.catalog)?;
