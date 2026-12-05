@@ -48,7 +48,7 @@ pub(crate) async fn record_session(grok_home: &Path, summary: &Summary, transcri
         .generated_title
         .clone()
         .or_else(|| (!summary.session_summary.is_empty()).then(|| summary.session_summary.clone()));
-    let metadata = SessionMetadata {
+    let mut metadata = SessionMetadata {
         session_id: summary.info.id.to_string(),
         transcript_path: transcript.map(|path| path.to_string_lossy().into_owned()),
         cwd: Some(summary.info.cwd.clone()),
@@ -60,10 +60,22 @@ pub(crate) async fn record_session(grok_home: &Path, summary: &Summary, transcri
         created_at_ms: summary.created_at.timestamp_millis(),
         updated_at_ms: summary.updated_at.timestamp_millis(),
     };
-    if let Some(writer) = shared_writer(grok_home).await
-        && let Err(error) = writer.upsert_session(metadata).await
-    {
-        tracing::warn!(%error, "failed to persist Grokzilla session metadata");
+    if let Some(writer) = shared_writer(grok_home).await {
+        if let Ok(Some(existing)) = writer.reader().session(metadata.session_id.clone()).await {
+            if metadata.branch_label.is_none() {
+                metadata.branch_label = existing.branch_label;
+            }
+            if metadata.branch_point.is_none() {
+                metadata.branch_point = existing.branch_point;
+            }
+            if metadata.parent_session_id.is_none() {
+                metadata.parent_session_id = existing.parent_session_id;
+            }
+            metadata.created_at_ms = existing.created_at_ms;
+        }
+        if let Err(error) = writer.upsert_session(metadata).await {
+            tracing::warn!(%error, "failed to persist Grokzilla session metadata");
+        }
     }
 }
 
@@ -256,6 +268,38 @@ mod tests {
             default_model_id(),
         )
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn session_updates_preserve_existing_branch_metadata() {
+        let home = tempfile::TempDir::new().unwrap();
+        let writer = shared_writer(home.path()).await.unwrap();
+        writer
+            .upsert_session(SessionMetadata {
+                session_id: "branch-session".into(),
+                transcript_path: None,
+                cwd: None,
+                title: None,
+                model: None,
+                parent_session_id: Some("root-session".into()),
+                branch_point: Some("head".into()),
+                branch_label: Some("side investigation".into()),
+                created_at_ms: 42,
+                updated_at_ms: 42,
+            })
+            .await
+            .unwrap();
+        record_session(home.path(), &summary("branch-session", home.path()), None).await;
+        let saved = writer
+            .reader()
+            .session("branch-session")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.branch_label.as_deref(), Some("side investigation"));
+        assert_eq!(saved.parent_session_id.as_deref(), Some("root-session"));
+        assert_eq!(saved.branch_point.as_deref(), Some("head"));
+        assert_eq!(saved.created_at_ms, 42);
     }
 
     #[tokio::test]

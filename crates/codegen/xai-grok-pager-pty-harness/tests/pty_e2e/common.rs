@@ -972,14 +972,14 @@ pub(crate) fn session_dir(content: &ContentController, harness: &mut PtyHarness)
     let sessions = content.home().join(".grok").join("sessions");
     for _ in 0..100 {
         if let Ok(outer) = std::fs::read_dir(&sessions) {
-            for cwd_dir in outer.flatten() {
-                if let Ok(inner) = std::fs::read_dir(cwd_dir.path()) {
-                    for entry in inner.flatten() {
-                        if entry.path().is_dir() {
-                            return entry.path();
-                        }
-                    }
-                }
+            let newest = outer
+                .flatten()
+                .flat_map(|cwd_dir| std::fs::read_dir(cwd_dir.path()).into_iter().flatten())
+                .flatten()
+                .filter(|entry| entry.path().is_dir())
+                .max_by_key(|entry| entry.file_name());
+            if let Some(entry) = newest {
+                return entry.path();
             }
         }
         harness.update(Duration::from_millis(100));

@@ -728,8 +728,9 @@ pub(crate) fn upsert_session(tx: &Transaction<'_>, session: &SessionMetadata) ->
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT(session_id) DO UPDATE SET transcript_path = excluded.transcript_path,
             cwd = excluded.cwd, title = excluded.title, model = excluded.model,
-            parent_session_id = excluded.parent_session_id,
-            branch_point = excluded.branch_point, branch_label = excluded.branch_label,
+            parent_session_id = COALESCE(excluded.parent_session_id, sessions.parent_session_id),
+            branch_point = COALESCE(excluded.branch_point, sessions.branch_point),
+            branch_label = COALESCE(excluded.branch_label, sessions.branch_label),
             updated_at_ms = excluded.updated_at_ms",
         params![
             session.session_id,
