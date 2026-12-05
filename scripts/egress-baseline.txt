@@ -35,6 +35,7 @@
 1 crates/codegen/xai-grok-telemetry/src/client.rs
 1 crates/codegen/xai-grok-tools/src/implementations/grok_build/image_edit/mod.rs
 3 crates/codegen/xai-grok-tools/src/implementations/grok_build/image_gen/mod.rs
+1 crates/codegen/xai-grok-tools/src/implementations/grok_build/swarm_board.rs
 2 crates/codegen/xai-grok-tools/src/implementations/grok_build/video_gen/mod.rs
 5 crates/codegen/xai-grok-tools/src/implementations/web_search/client.rs
 1 crates/codegen/xai-grok-workspace/src/hub_auth/proactive.rs
