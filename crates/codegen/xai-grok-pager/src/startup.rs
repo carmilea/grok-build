@@ -24,11 +24,12 @@ pub async fn emit_session_header(
                 let harness = config
                     .behaviors
                     .get(behavior)
-                    .and_then(|behavior| behavior.harness.as_deref())
-                    .unwrap_or("standard");
+                    .and_then(|behavior| behavior.harness)
+                    .map(|value| format!("{value:?}").to_ascii_lowercase())
+                    .unwrap_or_else(|| "standard".to_owned());
                 eprintln!(
                     "mode: {} · model: {} · behavior: {behavior} · harness: {harness}",
-                    profile.mode.as_deref().unwrap_or("default"),
+                    profile.mode.as_str(),
                     primary.model
                 );
                 let overridden = profile

@@ -120,6 +120,7 @@ impl SessionActor {
             sampling_config: sampling,
             use_concise: false,
             is_family_switch,
+            replay: None,
             apply_prompt_override: false,
             skip_prompt_rewrite: true,
             auto_compact_threshold_percent: self.compaction.threshold_percent.get(),
@@ -303,6 +304,8 @@ impl SessionActor {
                     effort: profile
                         .role(crate::agent::profile::ModelRole::Primary)
                         .effort,
+                    profile: Some(profile.execution_profile_name.clone()),
+                    concurrency: Some(profile.execution_profile.concurrency),
                     resume_run_id: None,
                 };
                 let resolved = crate::session::workflow::registry::ResolvedWorkflow {

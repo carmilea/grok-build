@@ -647,16 +647,11 @@ impl ResolvedProfile {
                     }
                 })?;
             for name in chain.iter().rev() {
-                if let Some(value) = behaviors[name].session_tree.as_deref() {
+                if let Some(value) = behaviors[name].session_tree {
                     session_tree = match value {
-                        "off" => SessionTreeMode::Off,
-                        "manual" => SessionTreeMode::Manual,
-                        "agent" => SessionTreeMode::Agent,
-                        _ => {
-                            return Err(ProfileError::InvalidSessionTree {
-                                value: value.to_owned(),
-                            });
-                        }
+                        xai_grok_sampling_types::SessionTreeMode::Off => SessionTreeMode::Off,
+                        xai_grok_sampling_types::SessionTreeMode::Manual => SessionTreeMode::Manual,
+                        xai_grok_sampling_types::SessionTreeMode::Agent => SessionTreeMode::Agent,
                     };
                 }
             }
@@ -673,9 +668,16 @@ impl ResolvedProfile {
                     .ok()
                     .and_then(|chain| {
                         chain.iter().rev().find_map(|name| {
-                            behaviors
-                                .get(name)
-                                .and_then(|behavior| behavior.mid_turn_input.clone())
+                            behaviors.get(name).and_then(|behavior| {
+                                behavior.mid_turn_input.map(|value| match value {
+                                    xai_grok_sampling_types::MidTurnInput::FollowUp => {
+                                        "follow_up".to_owned()
+                                    }
+                                    xai_grok_sampling_types::MidTurnInput::Steer => {
+                                        "steer".to_owned()
+                                    }
+                                })
+                            })
                         })
                     })
             })

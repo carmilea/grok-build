@@ -41,7 +41,7 @@ fn accent_for(category: SettingCategory, theme: &Theme) -> Color {
         SettingCategory::Editor => theme.accent_assistant,
         SettingCategory::Agent => theme.accent_plan,
         SettingCategory::Privacy => theme.accent_verify,
-        SettingCategory::Models => theme.accent_model,
+        SettingCategory::Models | SettingCategory::ModelRoles => theme.accent_model,
         SettingCategory::Session => theme.accent_running,
         SettingCategory::Advanced => theme.accent_system,
     }

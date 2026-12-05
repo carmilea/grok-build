@@ -1491,10 +1491,10 @@ impl SessionActor {
         let mut compact_summary: Option<String> =
             two_pass_output.as_ref().map(|o| o.content.clone());
         if matches!(
-            self.compaction.compaction_mode,
+            self.compaction.compaction_mode.get(),
             xai_chat_state::CompactionMode::Handoff | xai_chat_state::CompactionMode::Hierarchical
         ) {
-            let strategy = self.compaction.compaction_mode.strategy();
+            let strategy = self.compaction.compaction_mode.get().strategy();
             let ledger_json = self.session_ledger.lock().await.snapshot_json();
             let adapter = super::compaction_registry::ShellSummaryAdapter {
                 sampler: &sampler,
@@ -1787,7 +1787,7 @@ impl SessionActor {
             }
         };
         let generate_session_compact = if matches!(
-            self.compaction.compaction_mode,
+            self.compaction.compaction_mode.get(),
             xai_chat_state::CompactionMode::Handoff | xai_chat_state::CompactionMode::Hierarchical
         ) {
             compact_summary
@@ -2394,7 +2394,7 @@ impl SessionActor {
         let registered_output = xai_grok_compaction::strategy::CompactionOutput {
             history: compacted_history,
             removed: xai_grok_compaction::strategy::RemovalRecord {
-                strategy: self.compaction.compaction_mode.strategy(),
+                strategy: self.compaction.compaction_mode.get().strategy(),
                 removed_items,
                 summaries: vec![xai_grok_compaction::strategy::GroundedSummary {
                     text: generate_session_compact.clone(),
