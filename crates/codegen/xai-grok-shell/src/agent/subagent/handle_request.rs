@@ -1635,6 +1635,7 @@ pub(crate) async fn run_shell_child(
             ctx.parent_scheduler_handle.clone()
         },
         subagent_max_turns,
+        None,
         if verbatim_mirror_fork && !request.owner.is_workflow() {
             std::mem::take(&mut ctx.parent_tool_definitions)
         } else {

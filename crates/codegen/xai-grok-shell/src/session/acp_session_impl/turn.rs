@@ -581,6 +581,7 @@ impl SessionActor {
             })
             .sum();
         tracing::Span::current().record("prompt_length", prompt_length as i64);
+        self.apply_agent_mode_boundary().await;
         let prompt_mode =
             self.resolve_turn_prompt_mode(input_origin.as_prompt_origin(), prompt_mode);
         *self.turn_start_prompt_mode.lock() = prompt_mode;
@@ -706,6 +707,20 @@ impl SessionActor {
                 }
                 otel_command_name = Some(action.command_name().to_string());
                 match action {
+                    BuiltinAction::Flow { op, input } if op == "describe" => {
+                        if input.trim().is_empty() {
+                            self.send_host_turn_slash_command_output(
+                                "Usage: /flow <process description> | draft <JSON> | approve <JSON input> | status | clear",
+                            )
+                            .await;
+                            return ok_end_turn(0, None);
+                        }
+                        vec![text_block(format!(
+                            "{}\n\nProcess requested by the user:\n{}",
+                            crate::session::acp_session::mode_commands::FLOW_DRAFT_INSTRUCTION,
+                            input
+                        ))]
+                    }
                     BuiltinAction::GoalSet {
                         objective,
                         token_budget,
@@ -2720,6 +2735,14 @@ impl SessionActor {
                 .and_then(|config| config.rate_limit_retry_threshold),
         );
         let mut transient_retry_attempts: u32 = 0;
+        let mode_token_budget = self
+            .agent_mode
+            .lock()
+            .active()
+            .limits
+            .token_budget
+            .filter(|budget| *budget > 0);
+        let mode_turn_token_start = self.chat_state_handle.get_total_tokens().await;
         let transient_retry_enabled = self.transient_retry_enabled;
         let mut turn_span_totals = TurnSpanTotals::default();
         let mut structured_output_retries: u32 = 0;
@@ -2751,6 +2774,20 @@ impl SessionActor {
             );
         }
         loop {
+            if let Some(budget) = mode_token_budget
+                && self.chat_state_handle.get_total_tokens().await
+                    >= mode_turn_token_start.saturating_add(budget)
+            {
+                self.send_host_turn_slash_command_output(&format!(
+                    "Mode token budget reached ({budget} tokens); ending the turn."
+                ))
+                .await;
+                return Ok(TurnOutcome::Completed {
+                    tools_called: turn_tools_called,
+                    structured_output: None,
+                    stop: CompletedStop::EndTurn,
+                });
+            }
             self.emit_event(crate::session::events::Event::LoopStarted { loop_index });
             loop_index += 1;
             if identical_tool_calls.run_len >= identical_tool_calls.hard_stop_threshold() {
@@ -3857,7 +3894,7 @@ impl SessionActor {
                 _ => {}
             }
             let next_turn = tool_turn_count + 1;
-            if let Some(limit) = self.max_turns
+            if let Some(limit) = self.effective_max_turns()
                 && next_turn > limit
             {
                 tracing::info!(

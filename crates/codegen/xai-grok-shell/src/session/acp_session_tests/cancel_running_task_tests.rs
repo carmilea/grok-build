@@ -195,6 +195,11 @@ async fn persist_ack_waits_for_disk_flush_before_success() {
                 max_retries: 3,
                 rate_limit_waits: crate::session::acp_session::RateLimitWaitConfig::default(),
                 max_turns: None,
+                agent_mode: parking_lot::Mutex::new(
+                    crate::agent::mode::ModeSession::new(crate::agent::config::Config::default())
+                        .unwrap(),
+                ),
+                typed_flow: parking_lot::Mutex::new(crate::session::flow::FlowSession::default()),
                 pending_interjections: InterjectionBuffer::new(),
                 pending_skill_reminders: Mutex::new(Vec::new()),
                 idle_flush_timeout: None,
@@ -733,6 +738,11 @@ async fn first_turn_memory_injection_disabled_does_not_persist_to_chat_history()
                 max_retries: 3,
                 rate_limit_waits: crate::session::acp_session::RateLimitWaitConfig::default(),
                 max_turns: None,
+                agent_mode: parking_lot::Mutex::new(
+                    crate::agent::mode::ModeSession::new(crate::agent::config::Config::default())
+                        .unwrap(),
+                ),
+                typed_flow: parking_lot::Mutex::new(crate::session::flow::FlowSession::default()),
                 pending_interjections: InterjectionBuffer::new(),
                 pending_skill_reminders: Mutex::new(Vec::new()),
                 idle_flush_timeout: None,
@@ -1064,6 +1074,8 @@ async fn cancel_running_task_teardown_clears_running_and_pending_work() {
                 max_retries: 3,
                 rate_limit_waits: crate::session::acp_session::RateLimitWaitConfig::default(),
                 max_turns: None,
+                agent_mode: parking_lot::Mutex::new(crate::agent::mode::ModeSession::new(crate::agent::config::Config::default()).unwrap()),
+                typed_flow: parking_lot::Mutex::new(crate::session::flow::FlowSession::default()),
                 pending_interjections: InterjectionBuffer::new(),
                 pending_skill_reminders: Mutex::new(Vec::new()),
                 idle_flush_timeout: None,
@@ -2623,6 +2635,8 @@ async fn cancel_propagates_to_sampler_handle_so_no_further_emission() {
                 max_retries: 3,
                 rate_limit_waits: crate::session::acp_session::RateLimitWaitConfig::default(),
                 max_turns: None,
+                agent_mode: parking_lot::Mutex::new(crate::agent::mode::ModeSession::new(crate::agent::config::Config::default()).unwrap()),
+                typed_flow: parking_lot::Mutex::new(crate::session::flow::FlowSession::default()),
                 pending_interjections: InterjectionBuffer::new(),
                 pending_skill_reminders: Mutex::new(Vec::new()),
                 idle_flush_timeout: None,

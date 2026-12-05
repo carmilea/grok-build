@@ -955,6 +955,7 @@ pub async fn run(
         remote_settings: remote_settings.clone(),
         system_prompt_override: args.system_prompt_override.clone(),
         rules: args.rules.clone(),
+        agent_mode: args.agent_mode.clone(),
         reasoning_effort_override: args
             .reasoning_effort
             .as_deref()

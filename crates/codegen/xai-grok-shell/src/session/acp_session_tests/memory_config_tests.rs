@@ -266,6 +266,10 @@ pub(super) async fn create_test_actor_with_memory(
         max_retries: 3,
         rate_limit_waits: crate::session::acp_session::RateLimitWaitConfig::default(),
         max_turns: None,
+        agent_mode: parking_lot::Mutex::new(
+            crate::agent::mode::ModeSession::new(crate::agent::config::Config::default()).unwrap(),
+        ),
+        typed_flow: parking_lot::Mutex::new(crate::session::flow::FlowSession::default()),
         pending_interjections: InterjectionBuffer::new(),
         pending_skill_reminders: Mutex::new(Vec::new()),
         idle_flush_timeout: memory_config

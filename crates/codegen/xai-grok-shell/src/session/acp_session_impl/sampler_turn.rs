@@ -345,8 +345,10 @@ impl SessionActor {
     /// Shared with `SnapshotToolDefinitions` so verbatim mirrors preserve the parent schema.
     pub(crate) fn turn_base_tool_specs(&self, defs: &[ToolDefinition]) -> Vec<ToolSpec> {
         let backend_search_active = self.backend_search_active();
+        let tool_policy = self.agent_mode.lock().active().tools.clone();
         defs.iter()
             .filter(|td| !backend_search_active || td.function.name != "web_search")
+            .filter(|td| crate::agent::mode::tool_allowed(&tool_policy, &td.function.name))
             .cloned()
             .map(ToolSpec::from)
             .collect()

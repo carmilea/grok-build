@@ -164,6 +164,8 @@ pub struct ConnectFlags {
     pub rules: Option<String>,
     /// Override reasoning effort for all models.
     pub reasoning_effort_override: Option<ReasoningEffort>,
+    /// Startup agent mode selected by --mode.
+    pub agent_mode: Option<String>,
     /// CLI permission rules from the --allow and --deny flags.
     /// Not supported in leader mode (agent config is set at leader startup).
     pub permission_rules: Vec<xai_grok_workspace::permission::types::PermissionRule>,
@@ -209,6 +211,12 @@ pub async fn connect(cancel: &CancellationToken, flags: ConnectFlags) -> Result<
     if let Some(effort) = flags.reasoning_effort_override {
         agent_config.reasoning_effort_override = Some(effort);
     }
+    if let Some(mode) = flags.agent_mode.as_deref() {
+        agent_config.default_mode = Some(mode.to_owned());
+    }
+    agent_config
+        .resolve_profile()
+        .map_err(|error| anyhow::anyhow!("invalid agent mode: {error}"))?;
     if !flags.permission_rules.is_empty() {
         agent_config.cli_agent_overrides.permission_rules = flags.permission_rules.clone();
     }

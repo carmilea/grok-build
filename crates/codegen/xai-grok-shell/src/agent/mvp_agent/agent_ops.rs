@@ -4453,8 +4453,25 @@ impl MvpAgent {
         let support_permission = self.cfg.borrow().features.support_permission;
         let telemetry_enabled = self.product_analytics_enabled();
         let origin_client = self.origin_client_info_from_meta(init.meta.as_ref());
-        let sampling_config = self
+        let mode_profile = self
+            .cfg
+            .borrow()
+            .resolve_profile()
+            .map_err(|error| acp::Error::invalid_params().data(error.to_string()))?;
+        let session_model_id = acp::ModelId::new(
+            mode_profile
+                .role(crate::agent::profile::ModelRole::Primary)
+                .model
+                .clone(),
+        );
+        let mut sampling_config = self
             .resolve_sampling_config_for_model(&session_model_id, origin_client.clone());
+        if let Some(effort) = mode_profile
+            .role(crate::agent::profile::ModelRole::Primary)
+            .effort
+        {
+            sampling_config.reasoning_effort = Some(effort);
+        }
         if self.auth_method_id.load().is_none() {
             return Err(acp::Error::auth_required().data("no auth method id provided"));
         }
@@ -5032,6 +5049,7 @@ impl MvpAgent {
                     None,
                     None,
                     max_turns,
+                    self.cfg.borrow().default_mode.clone(),
                     None,
                     {
                         let cfg = self.cfg.borrow();

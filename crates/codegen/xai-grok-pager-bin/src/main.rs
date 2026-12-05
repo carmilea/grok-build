@@ -2483,6 +2483,7 @@ async fn async_main(mut args: PagerArgs) -> Result<()> {
                 include_partial_messages: args.include_partial_messages,
                 json_schema,
                 model: args.model,
+                agent_mode: args.agent_mode.clone(),
                 rules: args.rules,
                 system_prompt_override: args.system_prompt_override.clone(),
                 continue_last_session: args.continue_last_session,

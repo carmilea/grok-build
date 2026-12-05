@@ -168,6 +168,10 @@ async fn create_test_actor(
         max_retries: 3,
         rate_limit_waits: crate::session::acp_session::RateLimitWaitConfig::default(),
         max_turns: None,
+        agent_mode: parking_lot::Mutex::new(
+            crate::agent::mode::ModeSession::new(crate::agent::config::Config::default()).unwrap(),
+        ),
+        typed_flow: parking_lot::Mutex::new(crate::session::flow::FlowSession::default()),
         pending_interjections: InterjectionBuffer::new(),
         pending_skill_reminders: Mutex::new(Vec::new()),
         idle_flush_timeout: None,
@@ -2109,7 +2113,10 @@ async fn get_transcript_path_returns_some_when_file_exists() {
             let (persistence_tx, _persistence_rx) = mpsc::unbounded_channel::<PersistenceMsg>();
             let mut actor =
                 create_test_actor(50_000, 200_000, 85, gateway_tx, persistence_tx).await;
-            actor.compaction.compaction_mode = xai_chat_state::CompactionMode::Transcript;
+            actor
+                .compaction
+                .compaction_mode
+                .set(xai_chat_state::CompactionMode::Transcript);
             let session_dir = crate::session::persistence::session_dir(&actor.session_info);
             std::fs::create_dir_all(&session_dir).unwrap();
             let updates_path = session_dir.join("updates.jsonl");
@@ -2124,7 +2131,10 @@ async fn get_transcript_path_returns_some_when_file_exists() {
             let hint = actor.transcript_hint().expect("transcript hint present");
             assert!(hint.contains("read the full transcript"));
             assert!(hint.ends_with("updates.jsonl"));
-            actor.compaction.compaction_mode = xai_chat_state::CompactionMode::Summary;
+            actor
+                .compaction
+                .compaction_mode
+                .set(xai_chat_state::CompactionMode::Summary);
             assert!(actor.transcript_hint().is_none());
             // Only the file this test wrote: every `create_test_actor` shares this
             // session dir (cwd is `/tmp`, id is fixed), so wiping it deletes the

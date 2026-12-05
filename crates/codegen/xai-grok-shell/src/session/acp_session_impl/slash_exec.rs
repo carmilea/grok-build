@@ -13,6 +13,9 @@ impl SessionActor {
             args_provided: action.args_provided(),
         });
         match action {
+            BuiltinAction::Mode { name } => self.execute_mode_command(name).await,
+            BuiltinAction::Tickets { op, input } => self.execute_tickets_command(op, input).await,
+            BuiltinAction::Flow { op, input } => self.execute_flow_command(op, input).await,
             BuiltinAction::Compact => {
                 self.run_compact().await?;
                 ok_end_turn(0, None)

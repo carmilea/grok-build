@@ -63,6 +63,7 @@ pub struct HeadlessOptions {
     pub include_partial_messages: bool,
     pub json_schema: Option<serde_json::Value>,
     pub model: Option<String>,
+    pub agent_mode: Option<String>,
     pub rules: Option<String>,
     pub system_prompt_override: Option<String>,
     pub continue_last_session: bool,
@@ -833,6 +834,12 @@ pub async fn run_single_turn(
     if let Some(ref model) = options.model {
         agent_config.default_model_override = Some(model.clone());
     }
+    if let Some(ref mode) = options.agent_mode {
+        agent_config.default_mode = Some(mode.clone());
+    }
+    agent_config
+        .resolve_profile()
+        .map_err(|error| anyhow::anyhow!("invalid agent mode: {error}"))?;
     agent_config.resolve_runtime_fields(&xai_grok_shell::agent::config::RuntimeResolutionContext {
         raw_config: &raw_config,
         remote_settings: None,

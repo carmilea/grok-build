@@ -771,7 +771,7 @@ impl SessionActor {
     }
     /// Tag the current `session.compact` span with `mode` (and `detail`, for `segments`), the A/B variant key for grouping outcomes in telemetry.
     fn record_compaction_variant(&self) {
-        let mode = self.compaction.compaction_mode;
+        let mode = self.compaction.compaction_mode.get();
         let span = tracing::Span::current();
         span.record("mode", tracing::field::display(mode));
         if let Some(detail) = mode.segment_detail() {
@@ -1161,7 +1161,7 @@ impl SessionActor {
                 tokens_used: tokens_before,
                 context_window,
                 model_id: model_id.clone(),
-                compaction_mode: match self.compaction.compaction_mode {
+                compaction_mode: match self.compaction.compaction_mode.get() {
                     xai_chat_state::CompactionMode::Summary => {
                         xai_grok_telemetry::events::CompactionModeLabel::Summary
                     }
@@ -1194,7 +1194,7 @@ impl SessionActor {
             self.chat_state_handle.get_conversation(),
         );
         let assembly_start = std::time::Instant::now();
-        let segment_messages = if self.compaction.compaction_mode.writes_segments() {
+        let segment_messages = if self.compaction.compaction_mode.get().writes_segments() {
             xai_chat_state::compaction_utils::prepare_conversation_for_segment(
                 full_conversation.clone(),
             )

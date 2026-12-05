@@ -159,6 +159,8 @@ mod hooks_plugins;
 mod mcp_argument_coercion;
 #[path = "acp_session_impl/mcp_failed_reminder.rs"]
 mod mcp_failed_reminder;
+#[path = "acp_session_impl/mode_commands.rs"]
+mod mode_commands;
 #[path = "acp_session_impl/model_switch.rs"]
 mod model_switch;
 #[path = "acp_session_impl/slash_exec.rs"]
@@ -862,6 +864,8 @@ pub(crate) struct SessionActor {
     pub(crate) rate_limit_waits: RateLimitWaitConfig,
     /// Maximum tool-use turns before the session stops. `None` means unlimited.
     pub(crate) max_turns: Option<usize>,
+    pub(crate) agent_mode: parking_lot::Mutex<crate::agent::mode::ModeSession>,
+    pub(crate) typed_flow: parking_lot::Mutex<crate::session::flow::FlowSession>,
     /// Pending mid-turn interjections from the user (Ctrl+Enter).
     /// Pushed by `SessionCommand::Interject` handler, drained at safe points in `process_conversation_turn`.
     /// Internally synchronized.

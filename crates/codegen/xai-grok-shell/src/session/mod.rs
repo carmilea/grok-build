@@ -526,6 +526,7 @@ pub mod feedback;
 pub mod feedback_manager;
 pub(crate) mod file_acceleration;
 pub mod file_system;
+pub mod flow;
 pub mod fork;
 pub(crate) mod fs_watch;
 pub(crate) mod goal_classifier;
@@ -580,6 +581,7 @@ pub mod storage;
 pub(crate) mod streaming_capture;
 pub mod summary;
 pub(crate) mod telemetry;
+pub mod tickets;
 #[cfg(feature = "test-support")]
 pub use telemetry::{complete_projected_call, grep_output, tool_execution_span};
 #[cfg(feature = "test-support")]

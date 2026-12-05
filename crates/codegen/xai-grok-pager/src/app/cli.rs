@@ -533,6 +533,9 @@ pub struct PagerArgs {
     /// Model ID to use.
     #[clap(short = 'm', long = "model", value_name = "MODEL")]
     pub model: Option<String>,
+    /// Agent mode to use (default, tickets, flow, or a configured [modes] name).
+    #[clap(long = "mode", value_name = "MODE")]
+    pub agent_mode: Option<String>,
     /// Reasoning effort for reasoning models
     #[clap(
         long = "reasoning-effort",
@@ -1098,6 +1101,15 @@ mod tests {
         assert!(
             PagerArgs::try_parse_from(["gz", "config", "migrate", "--dry-run", "--apply"]).is_err()
         );
+    }
+
+    #[test]
+    fn agent_mode_flag_parses_in_interactive_and_headless_forms() {
+        let args = PagerArgs::try_parse_from(["gz", "--mode", "tickets"]).unwrap();
+        assert_eq!(args.agent_mode.as_deref(), Some("tickets"));
+        let args = PagerArgs::try_parse_from(["gz", "--mode=flow", "-p", "draft"]).unwrap();
+        assert_eq!(args.agent_mode.as_deref(), Some("flow"));
+        assert_eq!(args.single.as_deref(), Some("draft"));
     }
 
     #[test]

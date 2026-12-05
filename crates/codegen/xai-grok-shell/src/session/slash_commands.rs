@@ -48,6 +48,68 @@ pub(crate) enum BuiltinGate {
 /// Order here is the display order in autocomplete.
 pub(super) const BUILTIN_COMMANDS: &[BuiltinCommand] = &[
     BuiltinCommand {
+        name: "mode",
+        description: "Show or switch the agent mode at the next turn boundary",
+        argument_hint: Some("[default|tickets|flow|custom-name]"),
+        aliases: &[],
+        model_authored_eligibility: ModelAuthoredEligibility::Denied,
+        gate: BuiltinGate::AlwaysOn,
+        workflow_projection: WorkflowProjection::None,
+        resolve: |args| BuiltinAction::Mode {
+            name: args.trim().to_owned(),
+        },
+    },
+    BuiltinCommand {
+        name: "tickets",
+        description: "Add, inspect, start, or close tickets in the active ordered queue",
+        argument_hint: Some("add <title> [--under ID] | list | next | start ID | done ID"),
+        aliases: &[],
+        model_authored_eligibility: ModelAuthoredEligibility::Denied,
+        gate: BuiltinGate::AlwaysOn,
+        workflow_projection: WorkflowProjection::None,
+        resolve: |args| {
+            let trimmed = args.trim();
+            let (op, input) = trimmed
+                .split_once(char::is_whitespace)
+                .map_or((trimmed, ""), |(op, input)| (op, input.trim()));
+            BuiltinAction::Tickets {
+                op: op.to_lowercase(),
+                input: input.to_owned(),
+            }
+        },
+    },
+    BuiltinCommand {
+        name: "flow",
+        description: "Draft, explicitly approve, or inspect a typed fixed-step flow",
+        argument_hint: Some(
+            "<process description> | draft <JSON> | approve <JSON input> | status | clear",
+        ),
+        aliases: &[],
+        model_authored_eligibility: ModelAuthoredEligibility::Denied,
+        gate: BuiltinGate::AlwaysOn,
+        workflow_projection: WorkflowProjection::None,
+        resolve: |args| {
+            let trimmed = args.trim();
+            let (op, input) = trimmed
+                .split_once(char::is_whitespace)
+                .map_or((trimmed, ""), |(op, input)| (op, input.trim()));
+            if matches!(
+                op.to_lowercase().as_str(),
+                "draft" | "approve" | "status" | "clear"
+            ) {
+                BuiltinAction::Flow {
+                    op: op.to_lowercase(),
+                    input: input.to_owned(),
+                }
+            } else {
+                BuiltinAction::Flow {
+                    op: "describe".to_owned(),
+                    input: trimmed.to_owned(),
+                }
+            }
+        },
+    },
+    BuiltinCommand {
         name: "compact",
         description: "Compress conversation history to save context window",
         argument_hint: None,
@@ -501,6 +563,7 @@ pub const PAGER_COMMAND_KEYS: &[&str] = &[
     "find",
     "flush",
     "fork",
+    "flow",
     "full",
     "fullscreen",
     "gboom",
@@ -528,6 +591,7 @@ pub const PAGER_COMMAND_KEYS: &[&str] = &[
     "mcps",
     "mem",
     "memory",
+    "mode",
     "minimal",
     "ml",
     "model",
@@ -566,6 +630,7 @@ pub const PAGER_COMMAND_KEYS: &[&str] = &[
     "terminal-info",
     "terminal-setup",
     "theme",
+    "tickets",
     "timeline",
     "timestamps",
     "title",
@@ -1239,6 +1304,17 @@ pub(super) enum SlashCommandOutcome {
 }
 #[derive(Debug)]
 pub(super) enum BuiltinAction {
+    Mode {
+        name: String,
+    },
+    Tickets {
+        op: String,
+        input: String,
+    },
+    Flow {
+        op: String,
+        input: String,
+    },
     Compact,
     SetYolo {
         enabled: bool,
@@ -1311,6 +1387,9 @@ pub(super) enum BuiltinAction {
 impl BuiltinAction {
     pub(crate) fn command_name(&self) -> &'static str {
         match self {
+            BuiltinAction::Mode { .. } => "mode",
+            BuiltinAction::Tickets { .. } => "tickets",
+            BuiltinAction::Flow { .. } => "flow",
             BuiltinAction::Compact => "compact",
             BuiltinAction::SetYolo { .. } => "yolo",
             BuiltinAction::FlushMemory => "flush",
@@ -1346,6 +1425,9 @@ impl BuiltinAction {
     }
     pub(crate) fn args_provided(&self) -> bool {
         match self {
+            BuiltinAction::Mode { name } => !name.is_empty(),
+            BuiltinAction::Tickets { op, input } => !op.is_empty() || !input.is_empty(),
+            BuiltinAction::Flow { input, .. } => !input.is_empty(),
             BuiltinAction::Compact => false,
             BuiltinAction::SetYolo { .. } => true,
             BuiltinAction::FlushMemory => false,

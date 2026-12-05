@@ -2286,3 +2286,57 @@ fn goal_tracker_account_elapsed_flushes_delta() {
     let after = tracker.snapshot().unwrap().elapsed_ms;
     assert!(after > 0, "elapsed should be > 0 after account_elapsed");
 }
+
+#[test]
+fn stage6_slash_commands_parse_real_actions() {
+    let availability = CommandAvailability::all_enabled();
+    let mode = resolve(
+        vec![text_block("/mode tickets")],
+        &[],
+        availability,
+        SkillSlashRewrite::RewriteToRun,
+        &[],
+    );
+    assert!(matches!(
+        mode,
+        Err(SlashCommandOutcome::Builtin(BuiltinAction::Mode { name })) if name == "tickets"
+    ));
+    let ticket = resolve(
+        vec![text_block("/tickets add Fix parser --under epic1")],
+        &[],
+        availability,
+        SkillSlashRewrite::RewriteToRun,
+        &[],
+    );
+    assert!(matches!(
+        ticket,
+        Err(SlashCommandOutcome::Builtin(BuiltinAction::Tickets { op, input }))
+            if op == "add" && input == "Fix parser --under epic1"
+    ));
+    let flow = resolve(
+        vec![text_block("/flow approve {\"target\":\"parser\"}")],
+        &[],
+        availability,
+        SkillSlashRewrite::RewriteToRun,
+        &[],
+    );
+    assert!(matches!(
+        flow,
+        Err(SlashCommandOutcome::Builtin(BuiltinAction::Flow { op, input }))
+            if op == "approve" && input == "{\"target\":\"parser\"}"
+    ));
+}
+
+#[test]
+fn stage6_commands_cannot_be_model_authored() {
+    for command in ["mode", "tickets", "flow"] {
+        let builtin = BUILTIN_COMMANDS
+            .iter()
+            .find(|command_entry| command_entry.name == command)
+            .unwrap();
+        assert_eq!(
+            builtin.model_authored_eligibility,
+            ModelAuthoredEligibility::Denied
+        );
+    }
+}

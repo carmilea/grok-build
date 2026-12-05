@@ -379,15 +379,20 @@ pub struct ResolvedRole {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedProfile {
-    pub mode: Option<String>,
+    pub mode: String,
+    pub execution_profile_name: String,
     pub execution_profile: ResolvedExecutionProfile,
     pub roles: BTreeMap<ModelRole, ResolvedRole>,
     pub assignments: RolesConfig,
     pub behavior: Option<String>,
     pub behavior_override: Option<BehaviorConfig>,
+    pub tools: ToolPolicy,
+    pub permission_mode: Option<String>,
     pub compaction: Option<String>,
     pub memory: bool,
+    pub memory_override: Option<bool>,
     pub outside_voice: Option<String>,
+    pub limits: ModeLimits,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -449,10 +454,11 @@ impl ResolvedProfile {
         default_profile: &str,
         overrides: &ProfileRuntimeOverrides,
     ) -> Result<Self, ProfileError> {
-        let mode_name = overrides.mode.as_deref();
+        let mode_name = overrides.mode.as_deref().unwrap_or("default");
         let mut resolved_mode = AgentModeProfile::default();
-        if let Some(name) = mode_name {
-            let chain = inheritance_chain(modes, name, "mode", |mode| mode.inherits.as_deref())?;
+        if mode_name != "default" || modes.contains_key(mode_name) {
+            let chain =
+                inheritance_chain(modes, mode_name, "mode", |mode| mode.inherits.as_deref())?;
             for name in chain.iter().rev() {
                 resolved_mode.overlay(&modes[name]);
             }
@@ -487,7 +493,7 @@ impl ResolvedProfile {
             .effort
             .or(resolved_mode.effort)
             .or_else(|| primary_assignment.as_ref().and_then(RoleAssignment::effort));
-        let effective_roles = execution_profile.roles.merged_over(&inherited_roles);
+        let effective_roles = inherited_roles.merged_over(&execution_profile.roles);
         let mut resolved_roles = BTreeMap::new();
         for role in ModelRole::ALL {
             let assignment = effective_roles.get(role).or_else(|| match role {
@@ -567,14 +573,19 @@ impl ResolvedProfile {
             )
         };
         Ok(Self {
-            mode: mode_name.map(str::to_owned),
+            mode: mode_name.to_owned(),
+            execution_profile_name: profile_name.to_owned(),
             compaction: overrides
                 .compaction
                 .clone()
                 .or(resolved_mode.compaction.clone())
                 .or(execution_profile.compaction.clone()),
             memory: resolved_mode.memory.unwrap_or(false),
+            memory_override: resolved_mode.memory,
             outside_voice: resolved_mode.outside_voice.clone(),
+            tools: resolved_mode.tools,
+            permission_mode: resolved_mode.permission_mode,
+            limits: resolved_mode.limits,
             execution_profile,
             roles: resolved_roles,
             assignments: effective_roles,

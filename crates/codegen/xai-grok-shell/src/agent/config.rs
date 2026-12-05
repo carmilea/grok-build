@@ -1564,17 +1564,21 @@ impl Config {
             roles
         };
         let default_primary = crate::models::default_model();
+        let mut modes = super::mode::builtin_modes();
+        for (name, mode) in &self.modes {
+            modes.insert(name.clone(), mode.clone());
+        }
         super::profile::ResolvedProfile::resolve(
             &roles,
             &self.behaviors,
             &self.profiles,
-            &self.modes,
+            &modes,
             default_primary,
             self.default_profile.as_deref().unwrap_or("default"),
             &ProfileRuntimeOverrides {
                 model: self.default_model_override.clone(),
                 effort: self.reasoning_effort_override,
-                mode: self.default_mode.clone(),
+                mode: Some(self.default_mode.as_deref().unwrap_or("default").to_owned()),
                 execution_profile: None,
                 compaction: None,
             },
@@ -1625,6 +1629,15 @@ impl Config {
                 }
             }
         })
+    }
+
+    pub fn resolve_profile_for_mode(
+        &self,
+        mode: &str,
+    ) -> Result<super::profile::ResolvedProfile, super::profile::ProfileError> {
+        let mut selected = self.clone();
+        selected.default_mode = Some(mode.to_owned());
+        selected.resolve_profile()
     }
 
     /// Reject invalid glob patterns in the model-filter lists at config load, so a typo fails loudly instead of silently changing availability.

@@ -333,6 +333,7 @@ pub(crate) async fn spawn_session_actor(
         xai_grok_tools::implementations::grok_build::scheduler::types::SchedulerHandle,
     >,
     max_turns: Option<usize>,
+    initial_agent_mode: Option<String>,
     forked_tool_override: Option<crate::session::commands::ForkedToolSnapshot>,
     subagent_model_inheritance: crate::agent::config::Resolved<bool>,
     is_chat_kind: bool,
@@ -344,6 +345,30 @@ pub(crate) async fn spawn_session_actor(
         return Err(xai_grok_agent::AgentBuildError::InvalidConfig(
             "max_turns must be greater than 0".to_string(),
         ));
+    }
+    let mut memory_config = memory_config;
+    let mode_memory = crate::config::load_effective_config()
+        .ok()
+        .and_then(|raw| crate::agent::config::Config::new_from_toml_cfg(&raw).ok())
+        .map(|mut config| {
+            if let Some(mode) = initial_agent_mode.as_deref() {
+                config.default_mode = Some(mode.to_owned());
+            }
+            config
+                .resolve_profile()
+                .ok()
+                .and_then(|profile| profile.memory_override)
+        })
+        .flatten();
+    if mode_memory == Some(true) {
+        let config = memory_config.get_or_insert_with(|| crate::config::MemoryConfig {
+            enabled: true,
+            mode: crate::config::MemoryMode::V2,
+            ..Default::default()
+        });
+        if !config.force_disabled {
+            config.enabled = true;
+        }
     }
     let wf_sid: String = session_info.id.0.to_string();
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
@@ -1799,6 +1824,11 @@ pub(crate) async fn spawn_session_actor(
     let resolved_tool_overrides: std::sync::Arc<
         arc_swap::ArcSwapOption<xai_grok_sampling_types::ToolOverrides>,
     > = std::sync::Arc::new(arc_swap::ArcSwapOption::empty());
+    if let Some(mode) = initial_agent_mode {
+        effective_config.default_mode = Some(mode);
+    }
+    let mode_session = crate::agent::mode::ModeSession::new(effective_config.clone())
+        .map_err(|error| xai_grok_agent::AgentBuildError::InvalidConfig(error.to_string()))?;
     let title_refresh_enabled = effective_config.is_title_refresh_enabled();
     let initial_title_refresh_idx =
         crate::session::helpers::session_summary::initial_title_refresh_idx(
@@ -1884,7 +1914,7 @@ pub(crate) async fn spawn_session_actor(
             count: std::sync::atomic::AtomicU64::new(0),
             auto_compact_suppressed: std::sync::atomic::AtomicU8::new(0),
             previous_model: std::cell::Cell::new(None),
-            compaction_mode,
+            compaction_mode: std::cell::Cell::new(compaction_mode),
             verbatim_input: compaction_verbatim_input,
             tool_choice: compaction_tool_choice,
             prefire: crate::session::compaction_config::PrefireState::default(),
@@ -1970,6 +2000,8 @@ pub(crate) async fn spawn_session_actor(
             remote_settings.as_ref().and_then(|r| r.uncharged_401_park),
         ),
         max_turns,
+        agent_mode: parking_lot::Mutex::new(mode_session),
+        typed_flow: parking_lot::Mutex::new(crate::session::flow::FlowSession::default()),
         max_retries: resolved_max_retries,
         rate_limit_waits: RateLimitWaitConfig::with_max_attempts(subagent_rate_limit_max_attempts),
         pending_interjections: InterjectionBuffer::new(),
@@ -2689,6 +2721,7 @@ pub(crate) async fn spawn_session_on_thread(
         xai_grok_tools::implementations::grok_build::scheduler::types::SchedulerHandle,
     >,
     max_turns: Option<usize>,
+    initial_agent_mode: Option<String>,
     forked_tool_override: Option<crate::session::commands::ForkedToolSnapshot>,
     subagent_model_inheritance: crate::agent::config::Resolved<bool>,
     is_chat_kind: bool,
@@ -2898,6 +2931,7 @@ pub(crate) async fn spawn_session_on_thread(
                     parent_terminal_backend,
                     parent_scheduler_handle,
                     max_turns,
+                    initial_agent_mode,
                     forked_tool_override,
                     subagent_model_inheritance,
                     is_chat_kind,

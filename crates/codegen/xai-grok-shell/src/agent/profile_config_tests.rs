@@ -42,6 +42,50 @@ fn typed_roles_and_modes_resolve_from_real_config_parser() {
 }
 
 #[test]
+fn default_mode_setting_and_complete_mode_policy_parse_from_toml() {
+    let raw: toml::Value = toml::from_str(
+        r#"
+        default_mode = "work"
+        default_profile = "safe"
+        [modes.work]
+        inherits = "tickets"
+        effort = "high"
+        tools = { allow = ["read*"], deny = ["read_secret"] }
+        permission_mode = "plan"
+        profile = "safe"
+        compaction = "evict"
+        memory = false
+        limits = { max_turns = 4, token_budget = 900 }
+        [profiles.safe]
+        concurrency = 2
+        "#,
+    )
+    .unwrap();
+    let config = Config::new_from_toml_cfg(&raw).unwrap();
+    let resolved = config.resolve_profile().unwrap();
+    assert_eq!(resolved.mode, "work");
+    assert_eq!(resolved.execution_profile_name, "safe");
+    assert_eq!(resolved.execution_profile.concurrency, 2);
+    assert_eq!(resolved.permission_mode.as_deref(), Some("plan"));
+    assert_eq!(resolved.compaction.as_deref(), Some("evict"));
+    assert_eq!(resolved.limits.max_turns, Some(4));
+    assert_eq!(resolved.limits.token_budget, Some(900));
+    assert!(!resolved.memory);
+    assert_eq!(resolved.tools.allow, ["read*"]);
+}
+
+#[test]
+fn built_in_default_tickets_and_flow_resolve_without_config_entries() {
+    let config = Config::default();
+    assert_eq!(config.resolve_profile().unwrap().mode, "default");
+    assert!(config.resolve_profile_for_mode("tickets").unwrap().memory);
+    assert_eq!(
+        config.resolve_profile_for_mode("flow").unwrap().mode,
+        "flow"
+    );
+}
+
+#[test]
 fn legacy_model_pins_alias_into_roles_without_changing_resolution() {
     let raw: toml::Value = toml::from_str(
         r#"
