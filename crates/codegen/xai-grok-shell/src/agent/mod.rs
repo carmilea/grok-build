@@ -15,6 +15,11 @@ pub mod media_tool_config;
 pub mod model_providers;
 pub mod mvp_agent;
 pub(crate) mod otel_gate;
+pub mod profile;
+pub mod profile_aliases;
+#[cfg(test)]
+#[path = "profile_config_tests.rs"]
+mod profile_config_tests;
 pub(crate) mod proxy;
 pub(crate) mod proxy_headers;
 pub mod relay;

@@ -544,6 +544,7 @@ pub const PAGER_COMMAND_KEYS: &[&str] = &[
     "session-info",
     "sessions",
     "settings",
+    "options",
     "share",
     "show-plan",
     "skills",

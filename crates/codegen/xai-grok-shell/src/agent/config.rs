@@ -724,6 +724,18 @@ pub struct ShellEnvironmentPolicyKnownKeys {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Config {
     pub features: Features,
+    #[serde(default, skip_serializing)]
+    pub behaviors: IndexMap<String, super::profile::BehaviorConfig>,
+    #[serde(default, skip_serializing)]
+    pub roles: super::profile::RolesConfig,
+    #[serde(default, skip_serializing)]
+    pub profiles: IndexMap<String, super::profile::ExecutionProfile>,
+    #[serde(default, skip_serializing)]
+    pub modes: IndexMap<String, super::profile::AgentModeProfile>,
+    #[serde(default, skip_serializing)]
+    pub default_profile: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub default_mode: Option<String>,
     /// `[goal]` section: canonical `/goal` configuration. See [`GoalConfig`].
     #[serde(default)]
     pub goal: GoalConfig,
@@ -1134,6 +1146,15 @@ impl Default for Config {
         let endpoints = EndpointsConfig::default();
         let mut cfg = Self {
             features: Features::default(),
+            behaviors: IndexMap::new(),
+            roles: super::profile::RolesConfig::default(),
+            profiles: IndexMap::from([(
+                "default".to_owned(),
+                super::profile::ExecutionProfile::default(),
+            )]),
+            modes: IndexMap::new(),
+            default_profile: None,
+            default_mode: None,
             goal: GoalConfig::default(),
             workflows: WorkflowsConfig::default(),
             doom_loop_recovery: crate::util::config::DoomLoopRecoverySettings::default(),
@@ -1355,6 +1376,71 @@ fn parse_auth_providers(
     (providers, warnings)
 }
 impl Config {
+    pub fn resolve_profile(
+        &self,
+    ) -> Result<super::profile::ResolvedProfile, super::profile::ProfileError> {
+        use super::profile::{ProfileRuntimeOverrides, RoleAssignment, RolesConfig};
+        let mut roles: RolesConfig = self.roles.clone();
+        if roles.primary.is_none() {
+            roles.primary = self.models.default.clone().map(RoleAssignment::Inherit);
+        }
+        if roles.compaction.is_none()
+            && let Some(model) = self.compaction.model.clone()
+        {
+            roles.compaction = Some(RoleAssignment::Detailed {
+                model,
+                effort: self
+                    .compaction
+                    .effort
+                    .as_deref()
+                    .and_then(xai_grok_sampling_types::parse_canonical_effort_token),
+                agent_type: None,
+            });
+        }
+        if roles.summaries.is_none() {
+            roles.summaries = self
+                .models
+                .session_summary
+                .clone()
+                .map(RoleAssignment::Inherit);
+        }
+        if roles.web_search.is_none() {
+            roles.web_search = self.models.web_search.clone().map(RoleAssignment::Inherit);
+        }
+        if roles.image.is_none() {
+            roles.image = self
+                .models
+                .image_description
+                .clone()
+                .map(RoleAssignment::Inherit);
+        }
+        if roles.planner.is_none()
+            && let Some(planner) = self.goal.planner_model.as_ref()
+        {
+            roles.planner = Some(RoleAssignment::Detailed {
+                model: planner.model.clone(),
+                effort: None,
+                agent_type: Some(planner.agent_type.clone()),
+            });
+        }
+        let default_primary = crate::models::default_model();
+        super::profile::ResolvedProfile::resolve(
+            &roles,
+            &self.behaviors,
+            &self.profiles,
+            &self.modes,
+            default_primary,
+            self.default_profile.as_deref().unwrap_or("default"),
+            &ProfileRuntimeOverrides {
+                model: self.default_model_override.clone(),
+                effort: self.reasoning_effort_override,
+                mode: self.default_mode.clone(),
+                execution_profile: None,
+                compaction: None,
+            },
+        )
+    }
+
     /// Reject invalid glob patterns in the model-filter lists at config load, so a typo fails loudly instead of silently changing availability.
     pub(crate) fn validate_model_filters(&self) -> Result<(), String> {
         for (field, list) in [

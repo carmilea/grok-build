@@ -132,6 +132,26 @@ pub(crate) fn resolve_compaction_effort()
     )
 }
 
+pub(crate) fn resolve_compaction_profile_role(
+    session_model: &str,
+) -> Option<crate::agent::profile::ResolvedRole> {
+    let layers = crate::config::ConfigLayers::load().ok()?;
+    let raw = layers.effective_config_base_without_overlay().clone();
+    let mut config = crate::agent::config::Config::new_from_toml_cfg(&raw)
+        .map_err(|error| {
+            tracing::warn!(error = %error, "profile layer: dropped malformed local configuration")
+        })
+        .ok()?;
+    config.default_model_override = Some(session_model.to_owned());
+    config
+        .resolve_profile()
+        .map(|profile| profile.role(crate::agent::profile::ModelRole::Compaction).clone())
+        .map_err(|error| {
+            tracing::warn!(error = %error, "profile layer: compaction role resolution failed")
+        })
+        .ok()
+}
+
 pub(crate) const ENV_AUTO_COMPACT_THRESHOLD_PERCENT: &str = "GROK_AUTO_COMPACT_THRESHOLD_PERCENT";
 
 /// Precedence (highest first): env `GROK_AUTO_COMPACT_THRESHOLD_PERCENT` user TOML `[model.<id>].auto_compact_threshold_percent` (`cfg.config_models`, the merge of user and managed `[model.<id>]` sections) user TOML `[session].auto_compact_threshold_percent` remote settings per-model `ModelInfo.auto_compact_threshold_percent` (kept out of `ConfigModelOverride::apply` so the user and remote per-model tiers stay distinct) remote settings global `RemoteSettings.auto_compact_threshold_percent` default `DEFAULT_AUTO_COMPACT_THRESHOLD_PERCENT`

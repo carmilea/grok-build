@@ -198,11 +198,29 @@ impl SessionActor {
     /// Reverting this to `reconstruct_full_config()` at the two call sites drops the pin entirely.
     pub(crate) async fn compaction_sampling_config(&self) -> CompactionSampling {
         let session_config = self.reconstruct_full_config().await;
-        let pinned = crate::util::config::resolve_compaction_model();
-        let Some(model_id) = pinned.value.as_deref() else {
+        let profile_role =
+            crate::util::config::resolve_compaction_profile_role(&session_config.model);
+        let legacy_model = crate::util::config::resolve_compaction_model();
+        let model_id = if legacy_model.source == crate::agent::config::ConfigSource::Env {
+            legacy_model.value.as_deref()
+        } else {
+            profile_role
+                .as_ref()
+                .map(|role| role.model.as_str())
+                .filter(|model| *model != session_config.model)
+        };
+        let Some(model_id) = model_id else {
             return CompactionSampling::session(session_config);
         };
-        let effort = crate::util::config::resolve_compaction_effort();
+        let legacy_effort = crate::util::config::resolve_compaction_effort();
+        let effort_value = if legacy_effort.source == crate::agent::config::ConfigSource::Env {
+            legacy_effort.value
+        } else {
+            profile_role
+                .as_ref()
+                .and_then(|role| role.effort)
+                .or(legacy_effort.value)
+        };
         let creds = self.chat_state_handle.get_credentials().await;
         let session_key = self
             .auth_manager
@@ -216,7 +234,7 @@ impl SessionActor {
         let models = self.models_manager.models();
         let Some(mut config) = crate::agent::config::compaction_sampling_config_for(
             model_id,
-            effort.value,
+            effort_value,
             &models,
             session_key.as_deref(),
             disable_api_key_auth,
@@ -239,7 +257,7 @@ impl SessionActor {
             compaction_model = %config.model,
             session_model = %session_config.model,
             reasoning_effort = ?config.reasoning_effort,
-            source = %pinned.source,
+            source = "resolved profile role",
             "compaction pinned to a configured model"
         );
         CompactionSampling {

@@ -11,7 +11,7 @@ pub struct SettingsCommand;
 impl SlashCommand for SettingsCommand {
     slash_meta! {
         name: "settings",
-        aliases: ["config", "preferences", "prefs"],
+        aliases: ["config", "options", "preferences", "prefs"],
         description: "Open the settings modal",
         usage: "/settings",
     }
@@ -84,6 +84,9 @@ mod tests {
     fn aliases_are_registered() {
         let cmd = SettingsCommand;
         assert_eq!(cmd.name(), "settings");
-        assert_eq!(cmd.aliases(), &["config", "preferences", "prefs"]);
+        assert_eq!(
+            cmd.aliases(),
+            &["config", "options", "preferences", "prefs"]
+        );
     }
 }
