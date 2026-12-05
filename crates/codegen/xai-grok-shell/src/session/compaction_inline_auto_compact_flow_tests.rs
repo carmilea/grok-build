@@ -2158,8 +2158,7 @@ async fn real_session_native_unsupported_leaves_history_unchanged() {
         .run_until(async {
             let (gateway_tx, _gateway_rx) = mpsc::unbounded_channel();
             let (persistence_tx, _persistence_rx) = mpsc::unbounded_channel();
-            let mut actor =
-                create_test_actor(50_000, 200_000, 85, gateway_tx, persistence_tx).await;
+            let actor = create_test_actor(50_000, 200_000, 85, gateway_tx, persistence_tx).await;
             actor
                 .compaction
                 .compaction_mode
@@ -2194,8 +2193,7 @@ async fn real_session_evict_runs_without_model_and_carries_ledger_and_pending_ro
         .run_until(async {
             let (gateway_tx, _gateway_rx) = mpsc::unbounded_channel();
             let (persistence_tx, _persistence_rx) = mpsc::unbounded_channel();
-            let mut actor =
-                create_test_actor(50_000, 200_000, 85, gateway_tx, persistence_tx).await;
+            let actor = create_test_actor(50_000, 200_000, 85, gateway_tx, persistence_tx).await;
             actor
                 .compaction
                 .compaction_mode

@@ -81,11 +81,21 @@ pub(crate) async fn apply(
             previous: crate::session::replay_projection::resolve_replay_behavior(
                 &cfg,
                 &previous_info,
-            ),
+            )
+            .map_err(|error| {
+                acp::Error::internal_error().data(format!(
+                    "previous model behavior resolution failed: {error}"
+                ))
+            })?,
             incoming: crate::session::replay_projection::resolve_replay_behavior(
                 &cfg,
                 model.info(),
-            ),
+            )
+            .map_err(|error| {
+                acp::Error::internal_error().data(format!(
+                    "incoming model behavior resolution failed: {error}"
+                ))
+            })?,
         })
     } else {
         None

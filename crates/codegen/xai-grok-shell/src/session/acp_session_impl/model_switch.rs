@@ -187,13 +187,15 @@ impl SessionActor {
                 replay,
                 turn_in_flight,
             );
-            if let Some(handoff) = handoff
-                && self
-                    .replay_projection
-                    .borrow()
-                    .append_handoff_once(&mut canonical, &handoff)
-            {
-                self.chat_state_handle.replace_conversation(canonical);
+            if let Some(handoff) = handoff {
+                let ledger = self.session_ledger.lock().await.snapshot();
+                if self.replay_projection.borrow().append_handoff_once(
+                    &mut canonical,
+                    &handoff,
+                    Some(&ledger),
+                ) {
+                    self.chat_state_handle.replace_conversation(canonical);
+                }
             }
         }
         if turn_in_flight && is_family_switch && !handoff_applies {
@@ -546,11 +548,12 @@ impl SessionActor {
             return;
         };
         let mut canonical = self.chat_state_handle.get_conversation().await;
-        if self
-            .replay_projection
-            .borrow()
-            .append_handoff_once(&mut canonical, &handoff)
-        {
+        let ledger = self.session_ledger.lock().await.snapshot();
+        if self.replay_projection.borrow().append_handoff_once(
+            &mut canonical,
+            &handoff,
+            Some(&ledger),
+        ) {
             self.chat_state_handle.replace_conversation(canonical);
         }
     }

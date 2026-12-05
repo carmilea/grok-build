@@ -1694,7 +1694,23 @@ impl Config {
         model: &ModelEntry,
     ) -> Result<super::profile::ResolvedBehavior, super::profile::ProfileError> {
         let info = &model.info;
-        let profile = self.resolve_profile()?;
+        let mut modes = super::mode::builtin_modes();
+        for (name, mode) in &self.modes {
+            modes.insert(name.clone(), mode.clone());
+        }
+        // Behavior resolution must not rebuild the model catalog for credential fallback.
+        let profile = super::profile::ResolvedProfile::resolve(
+            &Default::default(),
+            &self.behaviors,
+            &self.profiles,
+            &modes,
+            crate::models::default_model(),
+            self.default_profile.as_deref().unwrap_or("default"),
+            &super::profile::ProfileRuntimeOverrides {
+                mode: Some(self.default_mode.as_deref().unwrap_or("default").to_owned()),
+                ..Default::default()
+            },
+        )?;
         let policy_url = model.api_base_url.as_deref().unwrap_or(&info.base_url);
         let detected = xai_grok_sampling_types::default_behavior_id(
             policy_url,

@@ -10,9 +10,8 @@ use xai_grok_sampling_types::{
     ContentPart, ConversationItem, ConversationRequest, SyntheticReason, reasoning_item_text,
 };
 
-use crate::agent::profile::{
-    BehaviorConfig, ModelSwitchConfig, ModelSwitchReasoning, ReasoningReplayClass,
-};
+use crate::agent::profile::{ModelSwitchConfig, ModelSwitchReasoning, ReasoningReplayClass};
+use xai_grok_sampling_types::BehaviorResolutionError;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ReplayBehavior {
@@ -43,6 +42,62 @@ pub(crate) struct SessionReplayProjection {
 }
 
 impl SessionReplayProjection {
+    pub(crate) fn restore_native_history(
+        &mut self,
+        canonical: &[ConversationItem],
+        current: ReplayBehavior,
+        mut behavior_for_model: impl FnMut(&str) -> Option<ReplayBehavior>,
+    ) {
+        let handoffs = canonical
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| {
+                handoff_metadata(item)
+                    .map(|(sequence, previous, incoming)| (index, sequence, previous, incoming))
+            })
+            .collect::<Vec<_>>();
+        self.next_handoff_id = handoffs
+            .iter()
+            .map(|(_, sequence, _, _)| *sequence)
+            .max()
+            .unwrap_or(0);
+        self.origins = reasoning_keys(canonical)
+            .into_iter()
+            .map(|(key, index)| {
+                let origin = canonical[index + 1..]
+                    .iter()
+                    .take_while(|item| {
+                        !matches!(item, ConversationItem::User(user) if user.synthetic_reason.starts_prompt_turn())
+                    })
+                    .find_map(|item| match item {
+                        ConversationItem::Assistant(assistant) => assistant
+                            .model_id
+                            .as_deref()
+                            .and_then(&mut behavior_for_model),
+                        _ => None,
+                    })
+                    .or_else(|| {
+                        let active = handoffs
+                            .iter()
+                            .take_while(|(handoff_index, _, _, _)| *handoff_index < index)
+                            .last();
+                        let family = active.map_or_else(
+                            || handoffs.first().map(|(_, _, previous, _)| previous),
+                            |(_, _, _, incoming)| Some(incoming),
+                        )?;
+                        Some(ReplayBehavior {
+                            family: family.clone(),
+                            ..current.clone()
+                        })
+                    })
+                    .unwrap_or_else(|| current.clone());
+                (key, origin)
+            })
+            .collect();
+        self.current = Some(current);
+        self.pending_handoff = None;
+    }
+
     pub(crate) fn record_switch(
         &mut self,
         canonical: &[ConversationItem],
@@ -83,8 +138,9 @@ impl SessionReplayProjection {
         &self,
         canonical: &mut Vec<ConversationItem>,
         handoff: &ModelSwitchHandoff,
+        ledger: Option<&xai_grokzilla_state::SessionLedger>,
     ) -> bool {
-        append_handoff_once(canonical, handoff, &self.origins)
+        append_handoff_once(canonical, handoff, &self.origins, ledger)
     }
 
     #[cfg(test)]
@@ -149,6 +205,7 @@ pub(crate) fn append_handoff_once(
     canonical: &mut Vec<ConversationItem>,
     handoff: &ModelSwitchHandoff,
     origins: &HashMap<String, ReplayBehavior>,
+    ledger: Option<&xai_grokzilla_state::SessionLedger>,
 ) -> bool {
     if canonical
         .iter()
@@ -156,7 +213,7 @@ pub(crate) fn append_handoff_once(
     {
         return false;
     }
-    let items = build_handoff_items(canonical, handoff, origins);
+    let items = build_handoff_items(canonical, handoff, origins, ledger);
     if items.is_empty() {
         return false;
     }
@@ -172,10 +229,36 @@ fn handoff_item_matches(item: &ConversationItem, id: &str) -> bool {
                 if text.starts_with(&format!("[model-switch-handoff:{id}")))))
 }
 
+fn handoff_metadata(item: &ConversationItem) -> Option<(u64, String, String)> {
+    let ConversationItem::User(user) = item else {
+        return None;
+    };
+    if user.synthetic_reason != SyntheticReason::ModelSwitchHandoff {
+        return None;
+    }
+    user.content.iter().find_map(|part| {
+        let ContentPart::Text { text } = part else {
+            return None;
+        };
+        let marker = text
+            .strip_prefix("[model-switch-handoff:")?
+            .split(']')
+            .next()?
+            .split(":turn-")
+            .next()?;
+        let mut fields = marker.splitn(3, ':');
+        let sequence = fields.next()?.parse().ok()?;
+        let previous = fields.next()?.to_owned();
+        let incoming = fields.next()?.to_owned();
+        Some((sequence, previous, incoming))
+    })
+}
+
 fn build_handoff_items(
     canonical: &[ConversationItem],
     handoff: &ModelSwitchHandoff,
     origins: &HashMap<String, ReplayBehavior>,
+    ledger: Option<&xai_grokzilla_state::SessionLedger>,
 ) -> Vec<ConversationItem> {
     if handoff.incoming.model_switch.reasoning == ModelSwitchReasoning::Drop
         || handoff.incoming.model_switch.note_max_tokens == 0
@@ -227,12 +310,18 @@ fn build_handoff_items(
                 .map(String::as_str)
                 .collect::<Vec<_>>()
                 .join("\n\n");
-            if readable.is_empty() {
+            let ledger = ledger_note(ledger);
+            if readable.is_empty() && ledger.is_empty() {
                 return Vec::new();
             }
+            let notes = [ledger, readable]
+                .into_iter()
+                .filter(|section| !section.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n");
             let text = format!(
                 "[model-switch-handoff:{}]\n[Notes from the previous model; not the current model's reasoning.]\n{}",
-                handoff.id, readable
+                handoff.id, notes
             );
             vec![handoff_user(truncate_to_tokens(&text, budget))]
         }
@@ -251,6 +340,27 @@ fn build_handoff_items(
             })
             .collect(),
     }
+}
+
+fn ledger_note(ledger: Option<&xai_grokzilla_state::SessionLedger>) -> String {
+    let Some(ledger) = ledger else {
+        return String::new();
+    };
+    let mut sections = Vec::new();
+    if !ledger.objective.trim().is_empty() {
+        sections.push(format!("Goal: {}", ledger.objective.trim()));
+    }
+    for (label, entries) in [
+        ("Decisions", &ledger.decisions),
+        ("Files touched", &ledger.files_touched),
+        ("Next steps", &ledger.open_tasks),
+        ("Verified facts", &ledger.verified_facts),
+    ] {
+        if !entries.is_empty() {
+            sections.push(format!("{label}:\n- {}", entries.join("\n- ")));
+        }
+    }
+    sections.join("\n\n")
 }
 
 fn handoff_user(text: String) -> ConversationItem {
@@ -317,64 +427,52 @@ fn reasoning_keys(canonical: &[ConversationItem]) -> Vec<(String, usize)> {
         .collect()
 }
 
-/// Temporary built-in fallback behind an additive seam for the behavior registry.
 pub(crate) fn resolve_replay_behavior(
     config: &crate::agent::config::Config,
     model: &crate::agent::config::ModelInfo,
-) -> ReplayBehavior {
-    let mut behavior = BehaviorConfig::default();
-    if let Ok(profile) = config.resolve_profile()
-        && let Some(id) = profile.behavior
-    {
-        let mut chain = Vec::new();
-        let mut current = Some(id.as_str());
-        while let Some(name) = current {
-            if chain.contains(&name) {
-                break;
-            }
-            chain.push(name);
-            current = config
-                .behaviors
-                .get(name)
-                .and_then(|behavior| behavior.inherits.as_deref());
+) -> Result<ReplayBehavior, BehaviorResolutionError> {
+    resolve_replay_behavior_with_profile(config, model, None)
+}
+
+pub(crate) fn resolve_replay_behavior_with_profile(
+    config: &crate::agent::config::Config,
+    model: &crate::agent::config::ModelInfo,
+    profile: Option<&crate::agent::profile::ResolvedProfile>,
+) -> Result<ReplayBehavior, BehaviorResolutionError> {
+    let resolved = match (profile, model.resolved_behavior.as_ref()) {
+        (None, Some(behavior)) => behavior.clone(),
+        _ => {
+            let detected = xai_grok_sampling_types::default_behavior_id(
+                &model.base_url,
+                &model.model,
+                &model.api_backend,
+            );
+            let id = profile
+                .and_then(|profile| profile.behavior.as_deref())
+                .or(model.behavior.as_deref())
+                .unwrap_or(detected);
+            xai_grok_sampling_types::resolve_behavior(
+                &config.behaviors,
+                id,
+                Some(&model.behavior_overrides),
+                profile.and_then(|profile| profile.behavior_override.as_ref()),
+            )?
         }
-        for name in chain.into_iter().rev() {
-            if let Some(overrides) = config.behaviors.get(name) {
-                if overrides.reasoning_replay.is_some() {
-                    behavior.reasoning_replay = overrides.reasoning_replay;
-                }
-                if overrides.model_switch.is_some() {
-                    behavior.model_switch.clone_from(&overrides.model_switch);
-                }
-            }
-        }
-    }
-    let default_class = match model.api_backend {
-        crate::sampling::ApiBackend::Messages => ReasoningReplayClass::Signed,
-        crate::sampling::ApiBackend::Responses => ReasoningReplayClass::Encrypted,
-        crate::sampling::ApiBackend::ChatCompletions if model.automatic_kimi_defaults => {
-            ReasoningReplayClass::VisibleRequired
-        }
-        crate::sampling::ApiBackend::ChatCompletions
-            if model.model.to_ascii_lowercase().contains("deepseek") =>
-        {
-            ReasoningReplayClass::VisibleForbidden
-        }
-        crate::sampling::ApiBackend::ChatCompletions => ReasoningReplayClass::VisibleIgnored,
     };
-    ReplayBehavior {
+    Ok(ReplayBehavior {
         family: model
             .model_family
             .clone()
-            .unwrap_or_else(|| format!("{:?}", model.api_backend).to_ascii_lowercase()),
-        reasoning_replay: behavior.reasoning_replay.unwrap_or(default_class),
-        model_switch: behavior.model_switch.unwrap_or_default(),
-    }
+            .unwrap_or_else(|| resolved.id.clone()),
+        reasoning_replay: resolved.wire.reasoning_replay,
+        model_switch: resolved.model_switch,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::profile::BehaviorConfig;
     use xai_grok_sampling_types::{ToolCall, ToolResultItem, synthesized_reasoning_item};
 
     const CLASSES: [ReasoningReplayClass; 6] = [
@@ -392,6 +490,35 @@ mod tests {
             reasoning_replay: class,
             model_switch: ModelSwitchConfig::default(),
         }
+    }
+
+    #[test]
+    fn replay_resolution_uses_the_model_resolved_registry_entry() {
+        let mut model = crate::agent::config::ModelInfo::fallback("custom");
+        model.model_family = Some("custom-family".to_owned());
+        model.resolved_behavior = Some(
+            xai_grok_sampling_types::resolve_behavior(
+                &Default::default(),
+                "deepseek",
+                Some(&BehaviorConfig {
+                    model_switch: Some(ModelSwitchConfig {
+                        reasoning: ModelSwitchReasoning::Text,
+                        note_max_tokens: 73,
+                    }),
+                    ..Default::default()
+                }),
+                None,
+            )
+            .unwrap(),
+        );
+        let replay = resolve_replay_behavior(&Default::default(), &model).unwrap();
+        assert_eq!(replay.family, "custom-family");
+        assert_eq!(
+            replay.reasoning_replay,
+            ReasoningReplayClass::VisibleForbidden
+        );
+        assert_eq!(replay.model_switch.reasoning, ModelSwitchReasoning::Text);
+        assert_eq!(replay.model_switch.note_max_tokens, 73);
     }
 
     #[test]
@@ -494,8 +621,18 @@ mod tests {
             .into_iter()
             .map(|(key, _)| (key, previous.clone()))
             .collect();
-        assert!(append_handoff_once(&mut canonical, &handoff, &origins));
-        assert!(!append_handoff_once(&mut canonical, &handoff, &origins));
+        assert!(append_handoff_once(
+            &mut canonical,
+            &handoff,
+            &origins,
+            None
+        ));
+        assert!(!append_handoff_once(
+            &mut canonical,
+            &handoff,
+            &origins,
+            None
+        ));
         let handoffs = canonical
             .iter()
             .filter(|item| matches!(item, ConversationItem::User(user) if user.synthetic_reason == SyntheticReason::ModelSwitchHandoff))

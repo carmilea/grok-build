@@ -182,6 +182,142 @@ async fn handoff_switch_disables_legacy_lossy_compaction() {
         .await;
 }
 
+#[test]
+fn restart_restores_origins_from_native_jsonl_and_continues_handoff_ids() {
+    std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(|| {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            tokio::task::LocalSet::new().block_on(&runtime, async {
+                let (before_restart, _gateway_rx) = build_actor().await;
+                before_restart.chat_state_handle.replace_conversation(vec![
+                    ConversationItem::user("hello"),
+                    ConversationItem::Reasoning(synthesized_reasoning_item("from xai")),
+                    ConversationItem::assistant_with_model("first", "xai-model"),
+                ]);
+                before_restart
+                    .handle_set_session_model(switch(ModelSwitchReasoning::Note, "xai", "openai"))
+                    .await
+                    .unwrap();
+                let mut canonical = before_restart.chat_state_handle.get_conversation().await;
+                canonical.extend([
+                    ConversationItem::Reasoning(synthesized_reasoning_item("from openai")),
+                    ConversationItem::assistant_with_model("second", "openai-model"),
+                ]);
+                before_restart
+                    .chat_state_handle
+                    .replace_conversation(canonical);
+                before_restart
+                    .handle_set_session_model(switch(ModelSwitchReasoning::Drop, "openai", "xai"))
+                    .await
+                    .unwrap();
+
+                let native_jsonl = before_restart
+                    .chat_state_handle
+                    .get_conversation()
+                    .await
+                    .iter()
+                    .map(|item| serde_json::to_string(item).unwrap())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                drop(before_restart);
+                drop(_gateway_rx);
+                let restored = native_jsonl
+                    .lines()
+                    .map(|line| serde_json::from_str::<ConversationItem>(line).unwrap())
+                    .collect::<Vec<_>>();
+                let (after_restart, _gateway_rx) = build_actor().await;
+                let xai = behavior("xai", ModelSwitchReasoning::Note);
+                let openai = behavior("openai", ModelSwitchReasoning::Note);
+                after_restart
+                    .replay_projection
+                    .borrow_mut()
+                    .restore_native_history(&restored, xai.clone(), |model| match model {
+                        "xai-model" => Some(xai.clone()),
+                        "openai-model" => Some(openai.clone()),
+                        _ => None,
+                    });
+                assert_eq!(
+                    projected_reasoning(&after_restart, &restored),
+                    vec!["from xai"]
+                );
+
+                let handoff = after_restart
+                    .replay_projection
+                    .borrow_mut()
+                    .record_switch(
+                        &restored,
+                        ModelSwitchReplay {
+                            previous: xai,
+                            incoming: behavior("anthropic", ModelSwitchReasoning::Note),
+                        },
+                        false,
+                    )
+                    .expect("cross-family handoff");
+                assert!(
+                    handoff.id.starts_with("2:"),
+                    "restored handoff sequence must advance past native JSONL markers: {}",
+                    handoff.id
+                );
+            });
+        })
+        .expect("spawn large-stack restart test")
+        .join()
+        .expect("restart test thread");
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn handoff_note_includes_session_ledger_when_available() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let (actor, _gateway_rx) = build_actor().await;
+            {
+                let mut ledger = actor.session_ledger.lock().await;
+                ledger
+                    .record_tool(
+                        "update_goal",
+                        &serde_json::json!({"objective": "Ship replay safely"}),
+                        true,
+                    )
+                    .await;
+                ledger
+                    .replace_todos(vec![xai_grokzilla_state::ledger::LedgerTodo {
+                        content: "Run restart coverage".into(),
+                        status: xai_grokzilla_state::ledger::LedgerTodoStatus::Pending,
+                    }])
+                    .await;
+            }
+            actor.chat_state_handle.replace_conversation(vec![
+                ConversationItem::user("hello"),
+                ConversationItem::assistant("answer"),
+            ]);
+            actor
+                .handle_set_session_model(switch(ModelSwitchReasoning::Note, "xai", "openai"))
+                .await
+                .unwrap();
+            let note = actor
+                .chat_state_handle
+                .get_conversation()
+                .await
+                .into_iter()
+                .find(|item| {
+                    matches!(item, ConversationItem::User(user)
+                        if user.synthetic_reason == SyntheticReason::ModelSwitchHandoff)
+                })
+                .expect("ledger-only handoff note")
+                .text_content();
+            assert!(note.contains("Goal: Ship replay safely"), "{note}");
+            assert!(
+                note.contains("Next steps:\n- Run restart coverage"),
+                "{note}"
+            );
+        })
+        .await;
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn in_flight_switch_defers_handoff_until_next_turn_boundary() {
     tokio::task::LocalSet::new()

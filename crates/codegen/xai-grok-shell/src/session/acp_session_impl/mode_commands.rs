@@ -114,15 +114,40 @@ impl SessionActor {
                 .map(|auth| auth.user_id),
         );
         sampling.reasoning_effort = role.effort;
-        let is_family_switch = models
+        let previous = models
             .values()
             .find(|entry| entry.info().model == current.model)
-            .is_some_and(|old| old.info().model_family != model.info().model_family);
+            .map(|entry| entry.info().clone())
+            .unwrap_or_else(|| crate::agent::config::ModelInfo::fallback(&current.model));
+        let is_family_switch = previous.model_family != model.info().model_family;
+        let config = self.agent_mode.lock().active_config();
+        let replay = Some(crate::session::replay_projection::ModelSwitchReplay {
+            previous: crate::session::replay_projection::resolve_replay_behavior_with_profile(
+                &config,
+                &previous,
+                Some(profile),
+            )
+            .map_err(|error| {
+                acp::Error::internal_error().data(format!(
+                    "previous mode model behavior resolution failed: {error}"
+                ))
+            })?,
+            incoming: crate::session::replay_projection::resolve_replay_behavior_with_profile(
+                &config,
+                model.info(),
+                Some(profile),
+            )
+            .map_err(|error| {
+                acp::Error::internal_error().data(format!(
+                    "incoming mode model behavior resolution failed: {error}"
+                ))
+            })?,
+        });
         self.handle_set_session_model(crate::session::SessionModelSwitch {
             sampling_config: sampling,
             use_concise: false,
             is_family_switch,
-            replay: None,
+            replay,
             apply_prompt_override: false,
             skip_prompt_rewrite: true,
             auto_compact_threshold_percent: self.compaction.threshold_percent.get(),
@@ -524,6 +549,83 @@ mod tests {
         assert!(ticket_continuation_directive(&limited, Some(&ticket), 0, 2).is_none());
         let default = resolved_mode(crate::agent::mode::DEFAULT_MODE);
         assert!(ticket_continuation_directive(&default, Some(&ticket), 0, 1).is_none());
+    }
+
+    #[test]
+    fn real_mode_model_switch_constructs_replay_projection() {
+        std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                tokio::task::LocalSet::new().block_on(&runtime, async {
+                    let raw: toml::Value = toml::from_str(
+                        r#"
+                    [model.xai]
+                    model = "xai-mode-test"
+                    model_family = "xai"
+                    api_backend = "responses"
+                    base_url = "http://localhost"
+
+                    [model.anthropic]
+                    model = "anthropic-mode-test"
+                    model_family = "anthropic"
+                    api_backend = "messages"
+                    base_url = "http://localhost"
+
+                    [modes.research.roles]
+                    primary = "anthropic"
+                    "#,
+                    )
+                    .unwrap();
+                    let config = crate::agent::config::Config::new_from_toml_cfg(&raw).unwrap();
+                    let (actor, _gateway) =
+                        crate::session::acp_session::support::build_actor().await;
+                    actor.models_manager.apply_config(config.clone());
+                    *actor.agent_mode.lock() =
+                        crate::agent::mode::ModeSession::new(config).unwrap();
+                    let models = actor.models_manager.models();
+                    let xai =
+                        crate::agent::config::find_model_by_id(&models, "xai-mode-test").unwrap();
+                    let mut sampling = actor.chat_state_handle.get_sampling_config().await.unwrap();
+                    sampling.model = xai.info().model.clone();
+                    sampling.behavior = xai.info().resolved_behavior.clone();
+                    actor.chat_state_handle.update_sampling_config(sampling);
+                    actor.chat_state_handle.replace_conversation(vec![
+                        ConversationItem::user("hello"),
+                        ConversationItem::Reasoning(
+                            xai_grok_sampling_types::synthesized_reasoning_item("xai reasoning"),
+                        ),
+                        ConversationItem::assistant_with_model("answer", "xai-mode-test"),
+                    ]);
+
+                    actor
+                        .execute_mode_command("research".to_owned())
+                        .await
+                        .unwrap();
+                    actor.apply_agent_mode_boundary().await;
+
+                    let current = actor.chat_state_handle.get_sampling_config().await.unwrap();
+                    assert_eq!(current.model, "anthropic-mode-test");
+                    let canonical = actor.chat_state_handle.get_conversation().await;
+                    assert!(canonical.iter().any(|item| {
+                        matches!(item, ConversationItem::User(user)
+                        if user.synthetic_reason == SyntheticReason::ModelSwitchHandoff)
+                    }));
+                    assert!(
+                        actor
+                            .apply_replay_projection(ConversationRequest::from_items(canonical))
+                            .items
+                            .iter()
+                            .all(|item| !matches!(item, ConversationItem::Reasoning(_)))
+                    );
+                });
+            })
+            .expect("spawn large-stack mode-switch test")
+            .join()
+            .expect("mode-switch test thread");
     }
 
     #[tokio::test(flavor = "current_thread")]

@@ -67,6 +67,12 @@ impl ModeSession {
         &self.active
     }
 
+    pub(crate) fn active_config(&self) -> Config {
+        let mut config = self.config.clone();
+        config.default_mode = Some(self.active.mode.clone());
+        config
+    }
+
     pub fn pending_name(&self) -> Option<&str> {
         self.pending.as_ref().map(|profile| profile.mode.as_str())
     }
@@ -88,6 +94,12 @@ impl ModeSession {
     pub fn request(&mut self, name: &str) -> Result<ModeSwitch, ProfileError> {
         let name = name.trim();
         let selected = if name.is_empty() { DEFAULT_MODE } else { name };
+        if !builtin_modes().contains_key(selected) && !self.config.modes.contains_key(selected) {
+            return Err(ProfileError::UnknownEntry {
+                kind: "mode",
+                name: selected.to_owned(),
+            });
+        }
         let pending = self.config.resolve_profile_for_mode(selected)?;
         let from = self.active.mode.clone();
         self.pending = Some(pending);

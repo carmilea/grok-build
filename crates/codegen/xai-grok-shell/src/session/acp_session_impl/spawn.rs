@@ -1874,6 +1874,29 @@ pub(crate) async fn spawn_session_actor(
     drop(git_scan);
     let actor_build = spawn_step!("actor_build");
     let session_ledger = SessionLedgerRuntime::load(&session_info).await;
+    let replay_projection = {
+        let native_history = chat_state_handle.get_conversation().await;
+        let models = models_manager.models();
+        let current = crate::agent::config::find_model_by_id(&models, &sampling_config.model)
+            .map(|entry| entry.info().clone())
+            .unwrap_or_else(|| crate::agent::config::ModelInfo::fallback(&sampling_config.model));
+        let current = crate::session::replay_projection::resolve_replay_behavior_with_profile(
+            &effective_config,
+            &current,
+            Some(mode_session.active()),
+        )
+        .map_err(|error| xai_grok_agent::AgentBuildError::InvalidConfig(error.to_string()))?;
+        let mut projection = crate::session::replay_projection::SessionReplayProjection::default();
+        projection.restore_native_history(&native_history, current, |model_id| {
+            let model = crate::agent::config::find_model_by_id(&models, model_id)?;
+            crate::session::replay_projection::resolve_replay_behavior(
+                &effective_config,
+                model.info(),
+            )
+            .ok()
+        });
+        std::cell::RefCell::new(projection)
+    };
     let context_window_selection = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let session = Arc::new_cyclic(|weak: &std::sync::Weak<SessionActor>| SessionActor {
         status_wake: Default::default(),
@@ -1906,7 +1929,7 @@ pub(crate) async fn spawn_session_actor(
         mcp_strategy: std::cell::Cell::new(mcp_strategy),
         initial_client_mcp_servers: std::cell::RefCell::new(initial_client_mcp_servers.clone()),
         chat_state_handle,
-        replay_projection: Default::default(),
+        replay_projection,
         unattributed_background_usage: std::sync::atomic::AtomicBool::new(false),
         current_prompt_id: current_prompt_id.clone(),
         active_work: active_work.clone(),
